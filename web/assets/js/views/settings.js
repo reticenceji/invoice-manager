@@ -1,0 +1,488 @@
+import { api } from '../api.js';
+import { refreshBoot, state } from '../state.js';
+import { confirmDialog, esc, fmtBytes, formToObject, openModal, toast } from '../ui.js';
+
+function baseName(file) {
+  return String(file ?? '').split(/[\\/]/).pop();
+}
+
+export default async function render(container) {
+  await refreshBoot();
+  const boot = state.boot;
+  const categories = boot.categories;
+  const types = boot.credentialTypes;
+
+  const typeRows = types
+    .map(
+      (type) => `
+      <tr>
+        <td>
+          <strong>${esc(type.name)}</strong>
+          ${type.builtin ? '<span class="badge outline">内置</span>' : ''}
+        </td>
+        <td class="small muted">
+          ${type.requirementUsage} 个条目要求 · ${type.templateUsage} 个类别模板${
+            type.attachmentUsage > 0 ? ` · ${type.attachmentUsage} 个附件` : ''
+          }
+        </td>
+        <td class="row-actions">
+          <button class="btn sm ghost" data-rename-type="${esc(type.id)}">重命名</button>
+          <button
+            class="btn sm ghost danger-text"
+            data-delete-type="${esc(type.id)}"
+            ${type.usage > 0 ? 'disabled title="仍被条目要求或类别模板引用，无法删除"' : ''}
+          >删除</button>
+        </td>
+      </tr>`,
+    )
+    .join('');
+
+  const categoryCards = categories
+    .map((category) => {
+      const used = new Set(category.requirements.map((req) => req.credentialTypeId));
+      const available = types.filter((type) => !used.has(type.id));
+      return `
+        <div class="category-card">
+          <div class="card-head" style="margin-bottom: 8px">
+            <h3>${esc(category.name)}</h3>
+            <div class="actions" style="gap: 8px; align-items: center">
+              <span class="muted small">${category.itemCount} 个条目 · ${category.requirements.length} 项默认凭据</span>
+              <button
+                class="btn sm ghost danger-text"
+                data-delete-category="${esc(category.id)}"
+                title="删除整个类别"
+              >删除类别</button>
+            </div>
+          </div>
+          <div class="template-list">
+            ${
+              category.requirements.length === 0
+                ? '<span class="muted small">暂无默认凭据</span>'
+                : category.requirements
+                    .map(
+                      (req) => `
+                      <div class="template-row">
+                        <span class="grow">${esc(req.credentialName)}</span>
+                        <button
+                          class="btn sm ${req.required ? '' : 'ghost muted'}"
+                          data-toggle-template="${esc(category.id)}"
+                          data-type="${esc(req.credentialTypeId)}"
+                          title="点击切换必需 / 可选"
+                        >${req.required ? '必需' : '可选'}</button>
+                        <button
+                          class="btn sm ghost danger-text"
+                          data-remove-template="${esc(category.id)}"
+                          data-type="${esc(req.credentialTypeId)}"
+                        >移除</button>
+                      </div>`,
+                    )
+                    .join('')
+            }
+          </div>
+          ${
+            available.length > 0
+              ? `<div class="template-row" style="margin-top: 10px">
+                   <select data-add-select="${esc(category.id)}">
+                     ${available
+                       .map((type) => `<option value="${esc(type.id)}">${esc(type.name)}</option>`)
+                       .join('')}
+                   </select>
+                   <button class="btn sm" data-add-template="${esc(category.id)}">添加</button>
+                 </div>`
+              : ''
+          }
+        </div>`;
+    })
+    .join('');
+
+  const latestBackups = boot.backups.slice(0, 3);
+  const lastBackup = boot.backups[0];
+  const configuredDir = boot.configuredDataDir ?? 'data';
+  const restartPending =
+    Boolean(boot.configuredDataDir) &&
+    Boolean(boot.activeDataDir) &&
+    boot.configuredResolvedDataDir !== boot.activeDataDir;
+
+  container.innerHTML = `
+    <div class="page-head">
+      <div>
+        <h1>设置</h1>
+        <p class="sub">凭据类型、类别默认凭据与数据文件</p>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>数据保存位置</h2>
+        <span class="muted small">保存到 config.json，重启程序后生效</span>
+      </div>
+      ${
+        boot.envDataDir
+          ? `<div class="alert red"><div><strong>环境变量覆盖中：</strong>INVOICE_DATA_DIR =
+               <code class="mono">${esc(boot.envDataDir)}</code>。前端保存的目录在重启后仍会被该环境变量覆盖，需要先移除它。</div></div>`
+          : ''
+      }
+      ${
+        restartPending
+          ? `<div class="alert"><div><strong>已保存新目录：</strong>${esc(
+              boot.configuredResolvedDataDir,
+            )}，重启后生效；当前仍使用 ${esc(boot.dataFile)}。</div></div>`
+          : ''
+      }
+      <div class="kv-list">
+        <div class="kv"><span>当前数据文件</span><code class="mono">${esc(boot.dataFile)}</code></div>
+        <div class="kv"><span>配置文件</span><code class="mono">${esc(boot.configFile)}</code></div>
+        <div class="kv">
+          <span>配置中的目录</span>
+          <code class="mono">${esc(boot.configuredResolvedDataDir || boot.activeDataDir || '')}</code>
+        </div>
+      </div>
+      <form id="dataDirForm" class="form-grid" style="margin-top: 14px">
+        <label class="field span-2">
+          <span>新的数据目录（绝对路径，或相对程序目录的路径）</span>
+          <input
+            name="dataDir"
+            value="${esc(configuredDir)}"
+            placeholder="例如 D:\\OneDrive\\发票报销，或 data"
+            autocomplete="off"
+            required
+          />
+        </label>
+        <label class="check span-2">
+          <input type="checkbox" name="copyCurrent" checked />
+          同时把当前数据复制到新目录（目标已有 invoice-manager.db 时不覆盖）
+        </label>
+        <div class="actions span-2">
+          <button class="btn primary" type="submit">保存目录</button>
+          <button class="btn ghost" type="button" data-default-dir>填入默认 data</button>
+          <button class="btn ghost" type="button" data-open-config>打开配置目录</button>
+        </div>
+      </form>
+      <p class="muted small" style="margin: 12px 0 0">
+        重启前当前运行目录不变。目录必须可写；复制使用 SQLite VACUUM 生成独立副本，不会影响当前数据。
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>数据与备份</h2>
+        <span class="muted small">全部数据（含发票图片）保存在单个 SQLite 文件中</span>
+      </div>
+      <div class="kv-list">
+        <div class="kv"><span>数据文件</span><code class="mono">${esc(boot.dataFile)}</code></div>
+        <div class="kv"><span>数据库大小</span><span>${fmtBytes(boot.dbSizeBytes)}</span></div>
+        <div class="kv"><span>附件占用</span><span>${fmtBytes(boot.attachmentBytes)}</span></div>
+        <div class="kv"><span>单个附件上限</span><span>${boot.maxUploadMB} MB</span></div>
+        <div class="kv">
+          <span>最近备份</span>
+          <span>${
+            lastBackup
+              ? `${esc(lastBackup.name)} · ${fmtBytes(lastBackup.sizeBytes)} · ${esc(
+                  new Date(lastBackup.mtime).toLocaleString('zh-CN'),
+                )}`
+              : '还没有备份'
+          }</span>
+        </div>
+      </div>
+      <div class="actions" style="margin-top: 14px">
+        <button class="btn" data-open-dir>打开数据目录</button>
+        <button class="btn primary" data-backup>立即备份</button>
+        <a class="btn ghost" href="#/search">导出报销清单</a>
+      </div>
+      <p class="muted small" style="margin: 12px 0 0">
+        建议：把 data 目录放到 OneDrive 等同步盘时，先退出程序再等待同步完成，避免云端拿到写入中的文件。
+        备份保存在 data/backups，自动保留最近 10 份；数据文件本身复制出来即可恢复。
+      </p>
+      ${
+        latestBackups.length > 1
+          ? `<details class="small muted" style="margin-top: 10px">
+               <summary>查看最近备份</summary>
+               <ul class="about-list" style="margin-top: 6px">
+                 ${latestBackups
+                   .map(
+                     (backup) =>
+                       `<li>${esc(backup.name)} · ${fmtBytes(backup.sizeBytes)} · ${esc(
+                         new Date(backup.mtime).toLocaleString('zh-CN'),
+                       )}</li>`,
+                   )
+                   .join('')}
+               </ul>
+             </details>`
+          : ''
+      }
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>凭据类型</h2>
+        <button class="btn sm primary" data-add-type>＋ 新增类型</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>使用情况</th><th></th></tr></thead>
+          <tbody>${typeRows}</tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin: 10px 0 0">
+        凭据类型是“发票 / 行程单 / 付款记录”等材料名称；条目可以按需增删要求，类别模板只影响新建条目时的默认值。
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>类别默认凭据</h2>
+        <div class="actions" style="gap: 10px; align-items: center">
+          <span class="muted small">新建条目选择类别时自动带出，可在条目内逐条调整</span>
+          <button class="btn sm primary" data-add-category>＋ 新增类别</button>
+        </div>
+      </div>
+      <div class="category-grid">${categoryCards}</div>
+      <p class="muted small" style="margin: 12px 0 0">
+        删除类别后，该类别的默认凭据会一并删除，已有条目会变为“未分类”（条目和附件不会丢失）。
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head"><h2>关于</h2><span class="muted small">v${esc(boot.version ?? '')}</span></div>
+      <ul class="about-list">
+        <li>数据为单个 SQLite 文件，附件以二进制内嵌，复制该文件即可备份/迁移。</li>
+        <li>服务只监听 127.0.0.1，不对外网或局域网开放。</li>
+        <li>修改数据位置：在「数据保存位置」中修改后重启程序；也可直接编辑程序目录的 config.json，或设置环境变量 <code class="mono">INVOICE_DATA_DIR</code>。</li>
+        <li>便携版：数据与 config.json 默认位于 EXE 所在目录；若该目录不可写，会改用 <code class="mono">%LOCALAPPDATA%\InvoiceManager\home</code>。</li>
+        <li>退出程序：在启动窗口按 Ctrl+C，或关闭控制台窗口。</li>
+      </ul>
+    </div>
+  `;
+
+  container.querySelectorAll('[data-open-dir]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      try {
+        await api.post('/api/open-data-dir');
+        toast('已在资源管理器中打开数据目录', 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-backup]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        const data = await api.post('/api/backup');
+        toast(`已备份：${baseName(data.backup.file)}`, 'success');
+        await render(container);
+      } catch (err) {
+        toast(err.message, 'error');
+        button.disabled = false;
+      }
+    });
+  });
+
+  const dataDirForm = container.querySelector('#dataDirForm');
+  dataDirForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = formToObject(dataDirForm);
+    const submitButton = dataDirForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      const result = await api.put('/api/settings/data-dir', {
+        dataDir: values.dataDir,
+        copyCurrent: values.copyCurrent,
+      });
+      let message = '已保存到配置文件';
+      if (result.copied) message += '，当前数据已复制到新目录';
+      else if (result.targetHasDatabase) message += '；目标目录已有数据文件，未覆盖';
+      if (result.envDataDir) message += '；环境变量 INVOICE_DATA_DIR 仍会覆盖此设置';
+      message += '，重启后生效';
+      toast(message, 'success', 7000);
+      await render(container);
+    } catch (err) {
+      toast(err.message, 'error', 7000);
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+
+  container.querySelector('[data-default-dir]')?.addEventListener('click', () => {
+    const input = dataDirForm?.elements.dataDir;
+    if (!input) return;
+    input.value = 'data';
+    input.focus();
+  });
+
+  container.querySelector('[data-open-config]')?.addEventListener('click', async () => {
+    try {
+      await api.post('/api/open-config-dir');
+      toast('已打开配置目录', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  container.querySelectorAll('[data-add-type]').forEach((button) => {
+    button.addEventListener('click', () => {
+      openModal({
+        title: '新增凭据类型',
+        body: `<form><label class="field"><span>名称 *</span><input name="name" maxlength="60" required placeholder="例如：电子签收单" /></label></form>`,
+        onOk: async (form) => {
+          const name = formToObject(form).name;
+          if (!name) {
+            toast('请输入名称', 'error');
+            return false;
+          }
+          await api.post('/api/credential-types', { name });
+          toast('凭据类型已新增', 'success');
+          await render(container);
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-rename-type]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const type = types.find((entry) => entry.id === button.dataset.renameType);
+      if (!type) return;
+      openModal({
+        title: '重命名凭据类型',
+        body: `<form><label class="field"><span>名称 *</span><input name="name" maxlength="60" required value="${esc(
+          type.name,
+        )}" /></label></form>`,
+        onOk: async (form) => {
+          const name = formToObject(form).name;
+          if (!name) {
+            toast('请输入名称', 'error');
+            return false;
+          }
+          await api.patch(`/api/credential-types/${encodeURIComponent(type.id)}`, { name });
+          toast('已重命名', 'success');
+          await render(container);
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-delete-type]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const type = types.find((entry) => entry.id === button.dataset.deleteType);
+      if (!type) return;
+      const confirmed = await confirmDialog({
+        title: '删除凭据类型',
+        message: `确定删除凭据类型「${type.name}」吗？`,
+        okText: '删除',
+      });
+      if (!confirmed) return;
+      try {
+        await api.del(`/api/credential-types/${encodeURIComponent(type.id)}`);
+        toast('凭据类型已删除', 'success');
+        await render(container);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-add-category]').forEach((button) => {
+    button.addEventListener('click', () => {
+      openModal({
+        title: '新增类别',
+        body: `<form><label class="field"><span>类别名称 *</span><input name="name" maxlength="60" required placeholder="例如：加油费" /></label></form>`,
+        onOk: async (form) => {
+          const name = formToObject(form).name;
+          if (!name) {
+            toast('请输入类别名称', 'error');
+            return false;
+          }
+          await api.post('/api/categories', { name });
+          toast('类别已新增，可在类别卡片里添加默认凭据', 'success');
+          await render(container);
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-delete-category]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const category = categories.find((entry) => entry.id === button.dataset.deleteCategory);
+      if (!category) return;
+      const itemsNote =
+        category.itemCount > 0
+          ? `该类别下有 ${category.itemCount} 个条目，删除后会变为“未分类”（条目和附件保留）。`
+          : '该类别下没有条目。';
+      const confirmed = await confirmDialog({
+        title: '删除类别',
+        message: `确定删除类别「${category.name}」吗？\n${itemsNote}\n它的 ${category.requirements.length} 条默认凭据也会一并删除，且无法恢复。`,
+        okText: '删除类别',
+      });
+      if (!confirmed) return;
+      try {
+        const data = await api.del(`/api/categories/${encodeURIComponent(category.id)}`);
+        toast(
+          data.affectedItems > 0
+            ? `类别已删除，${data.affectedItems} 个条目已变为未分类`
+            : '类别已删除',
+          'success',
+        );
+        await render(container);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  async function saveTemplate(categoryId, requirements) {
+    try {
+      await api.put(`/api/categories/${encodeURIComponent(categoryId)}/requirements`, {
+        requirements: requirements.map((req) => ({
+          credential_type_id: req.credentialTypeId,
+          required: req.required,
+        })),
+      });
+      toast('凭据模板已更新', 'success');
+      await render(container);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  }
+
+  container.querySelectorAll('[data-toggle-template]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const category = categories.find((entry) => entry.id === button.dataset.toggleTemplate);
+      if (!category) return;
+      const requirements = category.requirements.map((req) => ({
+        credentialTypeId: req.credentialTypeId,
+        required: req.credentialTypeId === button.dataset.type ? !req.required : req.required,
+      }));
+      saveTemplate(category.id, requirements);
+    });
+  });
+
+  container.querySelectorAll('[data-remove-template]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const category = categories.find((entry) => entry.id === button.dataset.removeTemplate);
+      if (!category) return;
+      const requirements = category.requirements
+        .filter((req) => req.credentialTypeId !== button.dataset.type)
+        .map((req) => ({ credentialTypeId: req.credentialTypeId, required: req.required }));
+      saveTemplate(category.id, requirements);
+    });
+  });
+
+  container.querySelectorAll('[data-add-template]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const category = categories.find((entry) => entry.id === button.dataset.addTemplate);
+      if (!category) return;
+      const select = container.querySelector(`[data-add-select="${CSS.escape(category.id)}"]`);
+      const typeId = select?.value;
+      if (!typeId) return;
+      const requirements = [
+        ...category.requirements.map((req) => ({
+          credentialTypeId: req.credentialTypeId,
+          required: req.required,
+        })),
+        { credentialTypeId: typeId, required: true },
+      ];
+      saveTemplate(category.id, requirements);
+    });
+  });
+}

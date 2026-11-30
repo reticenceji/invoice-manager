@@ -1,0 +1,49 @@
+# ── 运行时数据（个人数据，勿提交）────────────────────────────
+data/
+data-demo/
+config.json
+
+# 指向仓库内的数据目录时也不会被误提交
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# ── 依赖 ──────────────────────────────────────────────────────
+node_modules/
+
+# ── 构建产物 ──────────────────────────────────────────────────
+# dist/ 由 scripts/build-portable.ps1 生成（含便携版 exe）。
+# 如需把 exe 一起纳入版本控制：git add -f dist/发票报销管家-便携版.exe
+dist/
+
+# ── 日志与临时文件 ────────────────────────────────────────────
+*.log
+npm-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+tmp/
+*.tmp
+*.temp
+
+# ── 编辑器 / IDE ──────────────────────────────────────────────
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.project
+.settings/
+
+# ── 操作系统 ──────────────────────────────────────────────────
+.DS_Store
+._*
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ── 环境变量文件 ──────────────────────────────────────────────
+.env
+.env.*
+!.env.example
