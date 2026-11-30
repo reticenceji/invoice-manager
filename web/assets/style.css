@@ -540,6 +540,23 @@ tbody tr.expand-row > td {
   font-weight: 600;
 }
 
+/* 输入框 + 浏览按钮（例如选择数据目录） */
+.input-with-button {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.input-with-button > input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.input-with-button > .btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
 input,
 select,
 textarea {

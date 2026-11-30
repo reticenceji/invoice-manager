@@ -39,7 +39,7 @@ export function makeTempDb({ maxUploadBytes = 50 * 1024 * 1024 } = {}) {
   };
 }
 
-export async function startTestServer({ maxUploadMB = 50 } = {}) {
+export async function startTestServer({ maxUploadMB = 50, pickDirectory } = {}) {
   const temp = makeTempDb({ maxUploadBytes: Math.round(maxUploadMB * 1024 * 1024) });
   const baseConfig = loadConfig();
   const config = {
@@ -56,7 +56,7 @@ export async function startTestServer({ maxUploadMB = 50 } = {}) {
     autoBackup: false,
     maxUploadMB,
   };
-  const server = createHttpServer({ config, repo: temp.repo, version: 'test' });
+  const server = createHttpServer({ config, repo: temp.repo, version: 'test', pickDirectory });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const base = `http://127.0.0.1:${server.address().port}`;
   return {

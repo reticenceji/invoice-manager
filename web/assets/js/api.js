@@ -68,15 +68,18 @@ export function attachmentDownloadUrl(id) {
   return `/api/attachments/${encodeURIComponent(id)}?download=1`;
 }
 
-/** 下载筛选结果 CSV；返回保存的文件名。 */
-export async function exportCsv(searchParams) {
-  const query = searchParams?.toString();
-  const res = await fetch(`/api/export.csv${query ? `?${query}` : ''}`);
-  if (!res.ok) throw await readError(res);
-  const blob = await res.blob();
-  const disposition = res.headers.get('content-disposition') || '';
-  const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition);
-  const filename = match ? decodeURIComponent(match[1]) : '发票报销清单.csv';
+/** 从 Content-Disposition 中取出服务端建议的文件名。 */
+export function filenameFromDisposition(disposition, fallback) {
+  const match = /filename\*=UTF-8''([^;]+)/i.exec(disposition || '');
+  if (!match) return fallback;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return fallback;
+  }
+}
+
+export function downloadBlob(blob, filename) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;
@@ -85,5 +88,45 @@ export async function exportCsv(searchParams) {
   anchor.click();
   anchor.remove();
   setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** 下载筛选结果 CSV；返回保存的文件名。 */
+export async function exportCsv(searchParams) {
+  const query = searchParams?.toString();
+  const res = await fetch(`/api/export.csv${query ? `?${query}` : ''}`);
+  if (!res.ok) throw await readError(res);
+  const blob = await res.blob();
+  const filename = filenameFromDisposition(
+    res.headers.get('content-disposition'),
+    '发票报销清单.csv',
+  );
+  downloadBlob(blob, filename);
   return filename;
+}
+
+/** 把一个项目的全部材料合并成一个 PDF 并下载。 */
+export async function exportProjectPdf(projectId) {
+  let res;
+  try {
+    res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/export.pdf`);
+  } catch {
+    throw new Error('无法连接本地服务，请确认启动窗口仍在运行');
+  }
+  if (!res.ok) throw await readError(res);
+
+  let skipped = [];
+  try {
+    const raw = decodeURIComponent(res.headers.get('x-export-skipped-names') || '[]');
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) skipped = parsed.map(String);
+  } catch {
+    skipped = [];
+  }
+
+  const blob = await res.blob();
+  const filename = filenameFromDisposition(res.headers.get('content-disposition'), '报销材料.pdf');
+  const pageCount = Number(res.headers.get('x-export-pages') || 0) || 0;
+  const skippedCount = Number(res.headers.get('x-export-skipped-count') || skipped.length) || 0;
+  downloadBlob(blob, filename);
+  return { filename, pageCount, skipped, skippedCount };
 }

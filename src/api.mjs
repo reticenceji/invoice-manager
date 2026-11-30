@@ -2,8 +2,10 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { readJsonBody, readRawBody, sendJson } from './body.mjs';
-import { readConfigFile, writeConfigFile } from './config.mjs';
+import { localDateString, readConfigFile, writeConfigFile } from './config.mjs';
 import { buildCsv, csvFilename } from './csv.mjs';
+import { pickDirectory as defaultPickDirectory } from './directory-picker.mjs';
+import { buildProjectPdf } from './pdf-export.mjs';
 import { AppError, badRequest, notFound } from './errors.mjs';
 
 const INLINE_PREVIEW_TYPES = new Set([
@@ -51,6 +53,18 @@ function headerFilename(headerValue) {
 function contentDisposition(filename, inline) {
   const asciiFallback = filename.replace(/[^\x20-\x7e]/g, '_').replace(/["\\]/g, '_') || 'attachment';
   return `${inline ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
+}
+
+/** 导出 PDF 的文件名：去掉 Windows 不允许的字符，带上日期。 */
+function pdfExportFilename(projectName) {
+  const base =
+    String(projectName || '项目')
+      .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
+      .replace(/\s+/g, ' ')
+      .replace(/[. ]+$/, '')
+      .trim()
+      .slice(0, 80) || '项目';
+  return `${base}-报销材料-${localDateString().replace(/-/g, '')}.pdf`;
 }
 
 function resolveFromHome(raw, homeDir) {
@@ -130,7 +144,7 @@ function saveDataDirSetting({ config, repo, body }) {
   };
 }
 
-export function createApi({ repo, config, version }) {
+export function createApi({ repo, config, version, pickDirectory = defaultPickDirectory }) {
   const routes = [];
   const route = (method, pattern, handler, status = 200) => {
     routes.push({ method, pattern, handler, status });
@@ -173,6 +187,27 @@ export function createApi({ repo, config, version }) {
     const project = repo.getProject(params[0]);
     if (!project) throw notFound('项目不存在');
     return { project };
+  });
+
+  route('GET', /^\/api\/projects\/([^/]+)\/export\.pdf$/, async ({ res, params }) => {
+    const { project, materials } = repo.listProjectMaterials(params[0]);
+    const { bytes, pageCount, skipped } = await buildProjectPdf({ project, materials });
+    const headers = {
+      'Content-Type': 'application/pdf',
+      'Content-Length': bytes.length,
+      'Content-Disposition': contentDisposition(pdfExportFilename(project.name), false),
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'X-Export-Pages': String(pageCount),
+    };
+    if (skipped.length > 0) {
+      headers['X-Export-Skipped-Count'] = String(skipped.length);
+      // 文件名可能含中文，用 URL 编码后放进响应头。
+      headers['X-Export-Skipped-Names'] = encodeURIComponent(JSON.stringify(skipped.slice(0, 10)));
+    }
+    res.writeHead(200, headers);
+    res.end(bytes);
+    return undefined;
   });
 
   route('PATCH', /^\/api\/projects\/([^/]+)$/, async ({ req, params }) => {
@@ -295,6 +330,29 @@ export function createApi({ repo, config, version }) {
   route('PUT', /^\/api\/settings\/data-dir$/, async ({ req }) => {
     const body = await readJsonBody(req);
     return saveDataDirSetting({ config, repo, body });
+  });
+
+  route('POST', /^\/api\/pick-directory$/, async ({ req }) => {
+    const body = await readJsonBody(req);
+    const homeDir = config.homeDir || path.dirname(config.configFile);
+
+    const isDirectory = (candidate) => {
+      try {
+        return Boolean(candidate) && fs.statSync(candidate).isDirectory();
+      } catch {
+        return false;
+      }
+    };
+
+    let initialDir = isDirectory(config.dataDir) ? config.dataDir : homeDir;
+    const requested = typeof body.initialDir === 'string' ? body.initialDir.trim() : '';
+    if (requested) {
+      const resolved = resolveFromHome(requested, homeDir);
+      if (isDirectory(resolved)) initialDir = resolved;
+    }
+
+    const selected = await pickDirectory({ initialDir, title: '发票报销管家：选择数据保存目录' });
+    return { ok: true, path: selected ? path.resolve(selected) : null, canceled: !selected };
   });
 
   route('POST', /^\/api\/open-config-dir$/, async () => {

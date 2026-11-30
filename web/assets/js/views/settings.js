@@ -138,16 +138,21 @@ export default async function render(container) {
         </div>
       </div>
       <form id="dataDirForm" class="form-grid" style="margin-top: 14px">
-        <label class="field span-2">
-          <span>新的数据目录（绝对路径，或相对程序目录的路径）</span>
-          <input
-            name="dataDir"
-            value="${esc(configuredDir)}"
-            placeholder="例如 D:\\OneDrive\\发票报销，或 data"
-            autocomplete="off"
-            required
-          />
-        </label>
+        <div class="field span-2">
+          <span id="dataDirLabel">新的数据目录（绝对路径，或相对程序目录的路径）</span>
+          <div class="input-with-button">
+            <input
+              id="dataDirInput"
+              name="dataDir"
+              value="${esc(configuredDir)}"
+              placeholder="例如 D:\\OneDrive\\发票报销，或 data"
+              autocomplete="off"
+              aria-labelledby="dataDirLabel"
+              required
+            />
+            <button class="btn ghost" type="button" data-pick-dir title="打开系统目录选择对话框">浏览…</button>
+          </div>
+        </div>
         <label class="check span-2">
           <input type="checkbox" name="copyCurrent" checked />
           同时把当前数据复制到新目录（目标已有 invoice-manager.db 时不覆盖）
@@ -309,6 +314,28 @@ export default async function render(container) {
     if (!input) return;
     input.value = 'data';
     input.focus();
+  });
+
+  const pickDirButton = container.querySelector('[data-pick-dir]');
+  pickDirButton?.addEventListener('click', async () => {
+    const input = dataDirForm?.elements.dataDir;
+    if (!input || pickDirButton.disabled) return;
+    const label = pickDirButton.textContent;
+    pickDirButton.disabled = true;
+    pickDirButton.textContent = '选择中…';
+    try {
+      const result = await api.post('/api/pick-directory', { initialDir: input.value.trim() });
+      if (result.path) {
+        input.value = result.path;
+        input.focus();
+        toast('已选择目录，请点击「保存目录」生效', 'success');
+      }
+    } catch (err) {
+      toast(err.message, 'error', 8000);
+    } finally {
+      pickDirButton.disabled = false;
+      pickDirButton.textContent = label;
+    }
   });
 
   container.querySelector('[data-open-config]')?.addEventListener('click', async () => {

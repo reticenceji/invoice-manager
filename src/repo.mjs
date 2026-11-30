@@ -642,6 +642,57 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     return { deleted: true, itemId: row.item_id, projectId: row.project_id };
   }
 
+  /**
+   * 按“项目附件 → 条目（按发生日期）→ 凭据要求顺序 → 其他附件”的顺序，
+   * 取出项目全部附件及文件内容，供导出 PDF 使用。
+   */
+  function listProjectMaterials(projectId) {
+    const project = db
+      .prepare('SELECT id, name, start_date, end_date, status FROM projects WHERE id = ?')
+      .get(projectId);
+    if (!project) throw notFound('项目不存在');
+
+    const rows = db
+      .prepare(
+        `SELECT a.id, a.item_id, a.credential_type_id, a.filename, a.mime, a.size_bytes, a.data, a.created_at,
+                i.title AS item_title, i.expense_date,
+                ct.name AS credential_name
+         FROM attachments a
+         LEFT JOIN items i ON i.id = a.item_id
+         LEFT JOIN item_requirements r
+           ON r.item_id = a.item_id AND r.credential_type_id = a.credential_type_id
+         LEFT JOIN credential_types ct ON ct.id = a.credential_type_id
+         WHERE a.project_id = ?
+         ORDER BY CASE WHEN a.item_id IS NULL THEN 0 ELSE 1 END,
+                  i.expense_date ASC, i.created_at ASC,
+                  CASE WHEN a.item_id IS NULL THEN 0 WHEN r.id IS NULL THEN 1 ELSE 0 END,
+                  r.sort_order ASC, a.created_at ASC, a.rowid ASC`,
+      )
+      .all(projectId);
+
+    return {
+      project: {
+        id: project.id,
+        name: project.name,
+        startDate: project.start_date,
+        endDate: project.end_date,
+        status: project.status,
+      },
+      materials: rows.map((row) => ({
+        id: row.id,
+        itemId: row.item_id,
+        itemTitle: row.item_title,
+        expenseDate: row.expense_date,
+        credentialName: row.credential_name,
+        filename: row.filename,
+        mime: row.mime,
+        sizeBytes: row.size_bytes,
+        createdAt: row.created_at,
+        data: Buffer.from(row.data),
+      })),
+    };
+  }
+
   /* ------------------------------------------------------------------ */
   /* 搜索                                                                */
   /* ------------------------------------------------------------------ */
@@ -1084,6 +1135,7 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     addAttachment,
     getAttachment,
     deleteAttachment,
+    listProjectMaterials,
     search,
     exportRows,
     dashboard,

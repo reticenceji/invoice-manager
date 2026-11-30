@@ -95,8 +95,8 @@ async function serveStatic(req, res, url, webDir) {
   stream.pipe(res);
 }
 
-export function createHttpServer({ config, repo, version }) {
-  const api = createApi({ repo, config, version });
+export function createHttpServer({ config, repo, version, pickDirectory }) {
+  const api = createApi({ repo, config, version, pickDirectory });
 
   const server = http.createServer(async (req, res) => {
     try {

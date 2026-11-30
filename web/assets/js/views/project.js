@@ -1,4 +1,4 @@
-import { api, uploadAttachment } from '../api.js';
+import { api, exportProjectPdf, uploadAttachment } from '../api.js';
 import { refreshBoot, refreshMissingBadge, state } from '../state.js';
 import { attachmentChips, previewAttachment } from '../attachments.js';
 import {
@@ -181,6 +181,7 @@ export default async function render(container, { params, query } = {}) {
           </div>
         </div>
         <div class="actions">
+          <button class="btn" data-export-pdf title="把所有凭据附件合并成一个 PDF；图片每个一页，PDF 保留原页数">导出全部材料 PDF</button>
           <button class="btn" data-edit-project>编辑项目</button>
           <button class="btn ghost danger-text" data-delete-project>删除项目</button>
         </div>
@@ -282,6 +283,30 @@ export default async function render(container, { params, query } = {}) {
       await reloadAndPaint();
     } catch (err) {
       toast(err.message, 'error');
+    }
+  }
+
+  async function exportAllMaterials(button) {
+    if (button.disabled) return;
+    const label = button.textContent;
+    button.disabled = true;
+    button.textContent = '正在生成 PDF…';
+    try {
+      const result = await exportProjectPdf(project.id);
+      toast(`已导出 ${result.pageCount} 页 PDF`, 'success');
+      if (result.skippedCount > 0) {
+        const more = result.skippedCount > result.skipped.length ? ' 等' : '';
+        toast(
+          `有 ${result.skippedCount} 个附件格式不支持，未包含在 PDF 中：${result.skipped.join('、')}${more}`,
+          'error',
+          8000,
+        );
+      }
+    } catch (err) {
+      toast(err.message, 'error', 6000);
+    } finally {
+      button.disabled = false;
+      button.textContent = label;
     }
   }
 
@@ -424,6 +449,10 @@ export default async function render(container, { params, query } = {}) {
         if (event.target.closest('button, a, input, label')) return;
         toggleItem(row.dataset.itemId);
       });
+    });
+
+    container.querySelectorAll('[data-export-pdf]').forEach((button) => {
+      button.addEventListener('click', () => exportAllMaterials(button));
     });
 
     container.querySelectorAll('[data-edit-project]').forEach((button) => {
