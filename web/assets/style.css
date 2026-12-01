@@ -378,11 +378,15 @@ tbody tr:hover {
   white-space: nowrap;
 }
 
+/* 注意：不能在 td 上用 display:flex——会破坏表格单元格角色，
+   导致该列的底边框脱离 border-collapse，行分隔线出现断口。 */
 .row-actions {
-  display: flex;
-  gap: 4px;
-  justify-content: flex-end;
+  text-align: right;
   white-space: nowrap;
+}
+
+.row-actions > * + * {
+  margin-left: 4px;
 }
 
 .item-title {
