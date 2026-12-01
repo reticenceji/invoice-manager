@@ -7,6 +7,7 @@ import {
 } from './db.mjs';
 import { badRequest, conflict, notFound } from './errors.mjs';
 import { localDateString, localMonthString } from './config.mjs';
+import { amountToChineseWords } from './chinese-amount.mjs';
 import {
   idOrNull,
   normalizeFilename,
@@ -23,6 +24,7 @@ import {
 const PROJECT_STATUSES = ['active', 'done', 'archived'];
 const ITEM_STATUSES = ['pending', 'submitted', 'reimbursed'];
 const EVIDENCE_FILTERS = ['all', 'missing', 'complete'];
+const REIMBURSE_COUNT_MODES = ['count', 'days'];
 const SORT_ORDERS = {
   date_desc: 'i.expense_date DESC, i.created_at DESC',
   date_asc: 'i.expense_date ASC, i.created_at ASC',
@@ -65,7 +67,8 @@ const PROJECT_SELECT = `
 const ITEM_SELECT = `
   SELECT i.id, i.project_id, i.title, i.category_id, c.name AS category_name,
          i.expense_date, i.amount_cents, i.payee, i.note, i.invoice_no,
-         i.reimburse_status, i.deadline, i.created_at, i.updated_at,
+         i.reimburse_status, i.deadline, i.reimburse_category_id, rc.name AS reimburse_category_name,
+         rc.count_mode AS reimburse_count_mode, i.nights, i.created_at, i.updated_at,
          (SELECT COUNT(*) FROM item_requirements r WHERE r.item_id = i.id AND r.required = 1) AS req_required,
          (SELECT COUNT(*) FROM item_requirements r WHERE r.item_id = i.id AND r.required = 1
             AND (r.satisfied_manual = 1 OR EXISTS (
@@ -74,6 +77,7 @@ const ITEM_SELECT = `
          (SELECT COUNT(*) FROM attachments a WHERE a.item_id = i.id) AS attachment_count
   FROM items i
   LEFT JOIN categories c ON c.id = i.category_id
+  LEFT JOIN reimburse_categories rc ON rc.id = i.reimburse_category_id
 `;
 
 const REQUIREMENT_SELECT = `
@@ -140,6 +144,10 @@ function mapItem(row) {
     invoiceNo: row.invoice_no,
     reimburseStatus: row.reimburse_status,
     deadline: row.deadline,
+    reimburseCategoryId: row.reimburse_category_id,
+    reimburseCategoryName: row.reimburse_category_name,
+    reimburseCountMode: row.reimburse_count_mode,
+    nights: row.nights,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     reqRequired: row.req_required ?? 0,
@@ -348,8 +356,207 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     return project?.items.find((item) => item.id === id) ?? null;
   }
 
-  function resolveCredentialType(entry = {}) {
-    if (entry.credential_type_id) {
+  /* ------------------------------------------------------------------ */
+  /* 报销分类                                                            */
+  /* ------------------------------------------------------------------ */
+
+  function findBuiltinReimburseId(id) {
+    const row = db.prepare('SELECT id FROM reimburse_categories WHERE id = ?').get(id);
+    return row?.id ?? null;
+  }
+
+  /** 按类别 + 标题/商户关键词猜测报销分类；找不到时返回 null（未分类）。 */
+  function autoReimburseCategoryId(categoryId, text) {
+    const haystack = String(text ?? '');
+    if (/行李|托运/.test(haystack)) return findBuiltinReimburseId('rc_luggage');
+    if (/退票|改签|保险/.test(haystack)) return findBuiltinReimburseId('rc_insurance');
+    const categoryName = categoryId
+      ? (db.prepare('SELECT name FROM categories WHERE id = ?').get(categoryId)?.name ?? '')
+      : '';
+    if (categoryName === '打车') return findBuiltinReimburseId('rc_city');
+    if (categoryName === '住宿') return findBuiltinReimburseId('rc_hotel');
+    if (categoryName === '火车/飞机') {
+      return /飞机|航班|机票|航空/.test(haystack)
+        ? findBuiltinReimburseId('rc_flight')
+        : findBuiltinReimburseId('rc_train_boat');
+    }
+    return null;
+  }
+
+  /** 未传（undefined）时按类别+关键词自动归类；显式传 null/'' 表示清除分类。 */
+  function resolveReimburseCategoryId(value, { categoryId = null, text = '' } = {}) {
+    if (value === undefined) {
+      return autoReimburseCategoryId(categoryId, text);
+    }
+    if (value === null || value === '') return null;
+    const id = String(value);
+    if (!db.prepare('SELECT id FROM reimburse_categories WHERE id = ?').get(id)) {
+      throw badRequest('报销分类不存在');
+    }
+    return id;
+  }
+
+  /** 天数：可空；填写时必须是 1-999 的整数。 */
+  function parseNights(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 1 || n > 999) throw badRequest('天数应为 1-999 的整数');
+    return n;
+  }
+
+  function listReimburseCategories() {
+    return db
+      .prepare(
+        `SELECT rc.id, rc.name, rc.count_mode, rc.sort_order, rc.builtin,
+                (SELECT COUNT(*) FROM items i WHERE i.reimburse_category_id = rc.id) AS item_usage
+         FROM reimburse_categories rc
+         ORDER BY rc.sort_order ASC, rc.created_at ASC, rc.rowid ASC`,
+      )
+      .all()
+      .map((row) => ({
+        id: row.id,
+        name: row.name,
+        countMode: row.count_mode,
+        sortOrder: row.sort_order,
+        builtin: Boolean(row.builtin),
+        usage: row.item_usage ?? 0,
+      }));
+  }
+
+  function createReimburseCategory(data = {}) {
+    const name = requiredText(data.name, '报销分类名称', 60);
+    const duplicate = db.prepare('SELECT id FROM reimburse_categories WHERE name = ? COLLATE NOCASE').get(name);
+    if (duplicate) throw conflict('报销分类已存在');
+    const countMode = oneOf(data.count_mode, REIMBURSE_COUNT_MODES, '统计方式', 'count');
+    const { next } = db
+      .prepare('SELECT COALESCE(MAX(sort_order), 0) + 10 AS next FROM reimburse_categories')
+      .get();
+    const id = crypto.randomUUID();
+    db.prepare(
+      'INSERT INTO reimburse_categories (id, name, sort_order, builtin, count_mode, created_at) VALUES (?, ?, ?, 0, ?, ?)',
+    ).run(id, name, next, countMode, nowIso());
+    return getBootstrap().reimbursementCategories.find((entry) => entry.id === id);
+  }
+
+  function updateReimburseCategory(id, data = {}) {
+    const existing = db.prepare('SELECT id FROM reimburse_categories WHERE id = ?').get(id);
+    if (!existing) throw notFound('报销分类不存在');
+    const fields = [];
+    const params = [];
+    if (data.name !== undefined) {
+      const name = requiredText(data.name, '报销分类名称', 60);
+      const duplicate = db
+        .prepare('SELECT id FROM reimburse_categories WHERE name = ? COLLATE NOCASE AND id != ?')
+        .get(name, id);
+      if (duplicate) throw conflict('报销分类已存在');
+      fields.push('name = ?');
+      params.push(name);
+    }
+    if (data.count_mode !== undefined) {
+      fields.push('count_mode = ?');
+      params.push(oneOf(data.count_mode, REIMBURSE_COUNT_MODES, '统计方式'));
+    }
+    if (fields.length > 0) {
+      params.push(id);
+      db.prepare(`UPDATE reimburse_categories SET ${fields.join(', ')} WHERE id = ?`).run(...params);
+    }
+    return getBootstrap().reimbursementCategories.find((entry) => entry.id === id);
+  }
+
+  function deleteReimburseCategory(id) {
+    const category = db.prepare('SELECT id, name FROM reimburse_categories WHERE id = ?').get(id);
+    if (!category) throw notFound('报销分类不存在');
+    const affectedItems = db
+      .prepare('SELECT COUNT(*) AS n FROM items WHERE reimburse_category_id = ?')
+      .get(id).n ?? 0;
+    // items.reimburse_category_id 为 ON DELETE SET NULL，条目会变为“未分类”。
+    db.prepare('DELETE FROM reimburse_categories WHERE id = ?').run(id);
+    return { deleted: true, name: category.name, affectedItems };
+  }
+
+  /** 把项目内未设置报销分类的条目按类别+关键词自动归类。 */
+  function autoClassifyProjectItems(projectId) {
+    if (!db.prepare('SELECT id FROM projects WHERE id = ?').get(projectId)) {
+      throw notFound('项目不存在');
+    }
+    const rows = db
+      .prepare(
+        'SELECT id, category_id, title, payee FROM items WHERE project_id = ? AND reimburse_category_id IS NULL',
+      )
+      .all(projectId);
+    const update = db.prepare('UPDATE items SET reimburse_category_id = ?, updated_at = ? WHERE id = ?');
+    let updated = 0;
+    for (const row of rows) {
+      const id = autoReimburseCategoryId(row.category_id, `${row.title} ${row.payee ?? ''}`);
+      if (id) {
+        update.run(id, nowIso(), row.id);
+        updated += 1;
+      }
+    }
+    return { updated, total: rows.length };
+  }
+
+  /** 项目报销汇总：每个分类的单据数量（或天数）与申报金额。 */
+  function reimburseSummary(projectId) {
+    const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(projectId);
+    if (!project) throw notFound('项目不存在');
+
+    const agg = db
+      .prepare(
+        `SELECT reimburse_category_id AS id, COUNT(*) AS item_count,
+                COALESCE(SUM(amount_cents), 0) AS total_cents,
+                COALESCE(SUM(COALESCE(nights, 1)), 0) AS nights
+         FROM items WHERE project_id = ? AND reimburse_category_id IS NOT NULL
+         GROUP BY reimburse_category_id`,
+      )
+      .all(projectId);
+    const byId = new Map(agg.map((row) => [row.id, row]));
+
+    const rows = listReimburseCategories().map((category, index) => {
+      const stats = byId.get(category.id);
+      return {
+        label: String(index + 1),
+        id: category.id,
+        name: category.name,
+        countMode: category.countMode,
+        itemCount: stats?.item_count ?? 0,
+        totalCents: stats?.total_cents ?? 0,
+        nights: stats?.nights ?? 0,
+      };
+    });
+
+    const unclassified = db
+      .prepare(
+        `SELECT COUNT(*) AS item_count, COALESCE(SUM(amount_cents), 0) AS total_cents
+         FROM items WHERE project_id = ? AND reimburse_category_id IS NULL`,
+      )
+      .get(projectId);
+    const unclassifiedRow = {
+      itemCount: unclassified.item_count ?? 0,
+      totalCents: unclassified.total_cents ?? 0,
+    };
+
+    const totalCents = rows.reduce((sum, row) => sum + row.totalCents, 0) + unclassifiedRow.totalCents;
+    // 项目总金额独立计算（全部条目），用于一致性检查：分类合计 + 未分类应恰好相等。
+    const projectTotal = db
+      .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS v FROM items WHERE project_id = ?')
+      .get(projectId);
+
+    return {
+      projectName: project.name,
+      rows,
+      unclassified: unclassifiedRow,
+      total: {
+        itemCount: rows.reduce((sum, row) => sum + row.itemCount, 0) + unclassifiedRow.itemCount,
+        totalCents,
+        totalAmountWords: amountToChineseWords(totalCents),
+        projectTotalCents: projectTotal.v ?? 0,
+        matchesProjectTotal: totalCents === (projectTotal.v ?? 0),
+      },
+    };
+  }
+
+  function resolveCredentialType(entry = {}) {    if (entry.credential_type_id) {
       const type = db
         .prepare('SELECT id, name FROM credential_types WHERE id = ?')
         .get(String(entry.credential_type_id));
@@ -400,6 +607,11 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     const invoiceNo = optionalText(data.invoice_no, '发票号', 100);
     const reimburseStatus = oneOf(data.reimburse_status, ITEM_STATUSES, '报销状态', 'pending');
     const deadline = parseDateValue(data.deadline, '报销截止日期');
+    const reimburseCategoryId = resolveReimburseCategoryId(data.reimburse_category_id, {
+      categoryId,
+      text: `${title} ${payee ?? ''}`,
+    });
+    const nights = parseNights(data.nights);
 
     const rawRequirements = Array.isArray(data.requirements)
       ? data.requirements
@@ -413,8 +625,8 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     try {
       db.prepare(
         `INSERT INTO items (id, project_id, title, category_id, expense_date, amount_cents, payee, note,
-                            invoice_no, reimburse_status, deadline, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                            invoice_no, reimburse_status, deadline, reimburse_category_id, nights, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       ).run(
         id,
         projectId,
@@ -427,6 +639,8 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
         invoiceNo,
         reimburseStatus,
         deadline,
+        reimburseCategoryId,
+        nights,
         now,
         now,
       );
@@ -490,6 +704,19 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     if (data.deadline !== undefined) {
       fields.push('deadline = ?');
       params.push(parseDateValue(data.deadline, '报销截止日期'));
+    }
+    if (data.reimburse_category_id !== undefined) {
+      fields.push('reimburse_category_id = ?');
+      params.push(
+        resolveReimburseCategoryId(data.reimburse_category_id, {
+          categoryId: existing.category_id,
+          text: `${existing.title} ${existing.payee ?? ''}`,
+        }),
+      );
+    }
+    if (data.nights !== undefined) {
+      fields.push('nights = ?');
+      params.push(parseNights(data.nights));
     }
 
     if (fields.length > 0) {
@@ -990,6 +1217,7 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     return {
       credentialTypes,
       categories,
+      reimbursementCategories: listReimburseCategories(),
       dataFile: dbPath,
       dbSizeBytes: safeSize(dbPath),
       attachmentBytes: attachmentBytes.v ?? 0,
@@ -1146,6 +1374,12 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     createCategory,
     deleteCategory,
     setCategoryRequirements,
+    createReimburseCategory,
+    updateReimburseCategory,
+    deleteReimburseCategory,
+    listReimburseCategories,
+    reimburseSummary,
+    autoClassifyProjectItems,
     backup,
     maybeAutoBackup,
     listBackups: () => listBackups(backupDir),

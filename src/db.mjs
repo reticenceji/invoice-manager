@@ -4,7 +4,19 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { timestampForFile } from './config.mjs';
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
+
+/** 报销分类表单独成段：v1→v2 迁移时只重放这一段，避免索引引用尚不存在的列。 */
+const REIMBURSE_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS reimburse_categories (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  builtin INTEGER NOT NULL DEFAULT 0,
+  count_mode TEXT NOT NULL DEFAULT 'count' CHECK (count_mode IN ('count', 'days')),
+  created_at TEXT NOT NULL
+);
+`;
 
 const SCHEMA_SQL = `
 CREATE TABLE IF NOT EXISTS projects (
@@ -53,6 +65,8 @@ CREATE TABLE IF NOT EXISTS items (
   invoice_no TEXT NOT NULL DEFAULT '',
   reimburse_status TEXT NOT NULL DEFAULT 'pending' CHECK (reimburse_status IN ('pending', 'submitted', 'reimbursed')),
   deadline TEXT,
+  reimburse_category_id TEXT REFERENCES reimburse_categories(id) ON DELETE SET NULL,
+  nights INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -68,6 +82,7 @@ CREATE TABLE IF NOT EXISTS item_requirements (
   UNIQUE (item_id, credential_type_id)
 );
 
+${REIMBURSE_TABLE_SQL}
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -90,6 +105,7 @@ CREATE INDEX IF NOT EXISTS idx_req_type ON item_requirements(credential_type_id)
 CREATE INDEX IF NOT EXISTS idx_att_item ON attachments(item_id);
 CREATE INDEX IF NOT EXISTS idx_att_project ON attachments(project_id);
 CREATE INDEX IF NOT EXISTS idx_att_type ON attachments(credential_type_id);
+CREATE INDEX IF NOT EXISTS idx_items_reimburse_cat ON items(reimburse_category_id);
 `;
 
 export const SEED_CATEGORIES = [
@@ -111,6 +127,16 @@ export const SEED_CREDENTIAL_TYPES = [
   { id: 'ct_approval', name: '审批单', sort: 50 },
   { id: 'ct_reimbursement', name: '报销单', sort: 60 },
   { id: 'ct_other', name: '其他凭据', sort: 70 },
+];
+
+/** 报销汇总表的内置分类（城市间交通费是车船票/飞机票/保险退票费的统称，不单列一行）。days 表示按“天数”而不是“单据数量”统计。 */
+export const SEED_REIMBURSE_CATEGORIES = [
+  { id: 'rc_train_boat', name: '车、船票', sort: 10, mode: 'count' },
+  { id: 'rc_flight', name: '飞机票', sort: 20, mode: 'count' },
+  { id: 'rc_insurance', name: '保险费/退票费', sort: 30, mode: 'count' },
+  { id: 'rc_city', name: '市内交通费', sort: 40, mode: 'count' },
+  { id: 'rc_luggage', name: '行李托运费', sort: 50, mode: 'count' },
+  { id: 'rc_hotel', name: '住宿费', sort: 60, mode: 'days' },
 ];
 
 /**
@@ -149,12 +175,58 @@ export function openDatabase(dbPath) {
       db.close();
       throw err;
     }
+  } else if (version > 0 && version < SCHEMA_VERSION) {
+    migrateDatabase(db, version, dbPath);
   } else if (version > SCHEMA_VERSION) {
     db.close();
     throw new Error(`数据文件版本（v${version}）高于当前程序支持的版本（v${SCHEMA_VERSION}），请升级程序。`);
   }
 
   return db;
+}
+
+/** 逐版本升级；升级前先备份（遵循“先备份再加字段”）。 */
+function migrateDatabase(db, fromVersion, dbPath) {
+  const steps = [];
+  if (fromVersion < 2) steps.push(migrateToV2);
+
+  const { n: hasData } = db.prepare('SELECT COUNT(*) AS n FROM projects').get();
+  if (hasData > 0) {
+    try {
+      const backup = backupDatabase(db, path.join(path.dirname(dbPath), 'backups'), { label: 'migrate' });
+      console.log(`[升级] 已备份数据到 ${backup.file}`);
+    } catch (err) {
+      console.warn(`[升级] 备份失败（继续升级）：${err.message}`);
+    }
+  }
+
+  db.exec('BEGIN');
+  try {
+    for (const step of steps) step(db);
+    db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    db.close();
+    throw err;
+  }
+}
+
+/** v1 → v2：新增报销分类表和条目上的报销分类 / 天数字段。 */
+function migrateToV2(db) {
+  // 只重放报销分类表（不能重放完整 SCHEMA_SQL：其中的索引引用了旧库还没有的列）。
+  db.exec(REIMBURSE_TABLE_SQL);
+  const columns = db.prepare('PRAGMA table_info(items)').all().map((row) => row.name);
+  if (!columns.includes('reimburse_category_id')) {
+    db.exec(
+      'ALTER TABLE items ADD COLUMN reimburse_category_id TEXT REFERENCES reimburse_categories(id) ON DELETE SET NULL',
+    );
+  }
+  if (!columns.includes('nights')) {
+    db.exec('ALTER TABLE items ADD COLUMN nights INTEGER');
+  }
+  db.exec('CREATE INDEX IF NOT EXISTS idx_items_reimburse_cat ON items(reimburse_category_id)');
+  seedReimburseDefaults(db);
 }
 
 function seedDefaults(db) {
@@ -176,6 +248,16 @@ function seedDefaults(db) {
       insertTemplate.run(category.id, typeId, flag === 'optional' ? 0 : 1, index);
     });
   }
+
+  seedReimburseDefaults(db);
+}
+
+function seedReimburseDefaults(db) {
+  const now = new Date().toISOString();
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO reimburse_categories (id, name, sort_order, builtin, count_mode, created_at) VALUES (?, ?, ?, 1, ?, ?)',
+  );
+  for (const category of SEED_REIMBURSE_CATEGORIES) insert.run(category.id, category.name, category.sort, category.mode, now);
 }
 
 /** 生成唯一备份文件（VACUUM INTO，得到完整独立的单文件副本）。 */

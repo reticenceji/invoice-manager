@@ -58,3 +58,24 @@ export function buildCsv(rows) {
 export function csvFilename(date = new Date()) {
   return `发票报销清单-${localDateString(date).replace(/-/g, '')}.csv`;
 }
+
+/** 报销汇总表 CSV：分类 | 单据数量/天数 | 申报金额。 */
+export function buildReimburseSummaryCsv(summary) {
+  const lines = [];
+  const push = (cells) => lines.push(cells.map(escapeCell).join(','));
+  push([`报销汇总：${summary.projectName}`, '', `导出日期 ${localDateString()}`]);
+  push(['分类', '单据数量/天数', '申报金额（元）']);
+  for (const row of summary.rows) {
+    push([
+      `${row.label}. ${row.name}`,
+      row.countMode === 'days' ? `${row.nights} 天` : String(row.itemCount),
+      (row.totalCents / 100).toFixed(2),
+    ]);
+  }
+  if (summary.unclassified.itemCount > 0) {
+    push(['未分类', String(summary.unclassified.itemCount), (summary.unclassified.totalCents / 100).toFixed(2)]);
+  }
+  push(['合计', '', (summary.total.totalCents / 100).toFixed(2)]);
+  push(['合计金额（大写）', summary.total.totalAmountWords ?? '', '']);
+  return `\uFEFF${lines.join('\r\n')}\r\n`;
+}

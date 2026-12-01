@@ -16,7 +16,22 @@ const STATUS_OPTIONS = [
   ['reimbursed', '已报销'],
 ];
 
-export function openItemModal({ projectId, item = null, categories, onSaved }) {
+/** 与服务端一致的报销分类自动归类：按类别 + 标题/商户关键词猜测。 */
+function suggestReimburseCategory(reimburseCategories, categories, categoryId, title, payee) {
+  const text = `${title ?? ''} ${payee ?? ''}`;
+  const find = (name) => reimburseCategories?.find((rc) => rc.name === name)?.id ?? '';
+  if (/行李|托运/.test(text)) return find('行李托运费');
+  if (/退票|改签|保险/.test(text)) return find('保险费/退票费');
+  const categoryName = categories?.find((category) => category.id === categoryId)?.name ?? '';
+  if (categoryName === '打车') return find('市内交通费');
+  if (categoryName === '住宿') return find('住宿费');
+  if (categoryName === '火车/飞机') {
+    return /飞机|航班|机票|航空/.test(text) ? find('飞机票') : find('车、船票');
+  }
+  return '';
+}
+
+export function openItemModal({ projectId, item = null, categories, reimburseCategories = [], onSaved }) {
   const isEdit = Boolean(item);
   const categoryOptions = categories
     .map(
@@ -26,6 +41,18 @@ export function openItemModal({ projectId, item = null, categories, onSaved }) {
         )}</option>`,
     )
     .join('');
+  const reimburseOptions = reimburseCategories
+    .map((rc) => `<option value="${esc(rc.id)}">${esc(rc.name)}${rc.countMode === 'days' ? '（按天数）' : ''}</option>`)
+    .join('');
+  const initialReimburseId =
+    item?.reimburseCategoryId ??
+    suggestReimburseCategory(
+      reimburseCategories,
+      categories,
+      item?.categoryId ?? '',
+      item?.title ?? '',
+      item?.payee ?? '',
+    );
   const statusOptions = STATUS_OPTIONS.map(
     ([value, label]) =>
       `<option value="${value}" ${
@@ -49,6 +76,17 @@ export function openItemModal({ projectId, item = null, categories, onSaved }) {
       <label class="field">
         <span>发生日期 *</span>
         ${dateInputHtml({ name: 'expense_date', value: item?.expenseDate ?? todayLocal(), required: true })}
+      </label>
+      <label class="field">
+        <span>报销分类（汇总表用）</span>
+        <select name="reimburse_category_id">
+          <option value="">未分类</option>
+          ${reimburseOptions}
+        </select>
+      </label>
+      <label class="field" data-nights-field hidden>
+        <span>天数（晚数）</span>
+        <input name="nights" inputmode="numeric" value="${item?.nights ?? 1}" placeholder="默认 1" />
       </label>
       <label class="field">
         <span>金额（元）</span>
@@ -135,7 +173,32 @@ export function openItemModal({ projectId, item = null, categories, onSaved }) {
       bindDateInputs(root);
       renderPreview(root);
       const form = root.querySelector('form');
-      form.elements.category_id.addEventListener('change', () => renderPreview(root));
+      const reimburseSelect = form.elements.reimburse_category_id;
+      reimburseSelect.value = initialReimburseId || '';
+      const updateNights = () => {
+        const rc = reimburseCategories.find((entry) => entry.id === reimburseSelect.value);
+        form.querySelector('[data-nights-field]').hidden = rc?.countMode !== 'days';
+      };
+      let reimburseTouched = false;
+      reimburseSelect.addEventListener('change', () => {
+        reimburseTouched = true;
+        updateNights();
+      });
+      updateNights();
+      form.elements.category_id.addEventListener('change', () => {
+        renderPreview(root);
+        // 没有手动改过报销分类时，跟随类别自动建议。
+        if (!isEdit && !reimburseTouched) {
+          reimburseSelect.value = suggestReimburseCategory(
+            reimburseCategories,
+            categories,
+            form.elements.category_id.value,
+            form.elements.title.value,
+            form.elements.payee.value,
+          );
+        }
+        updateNights();
+      });
     },
     onOk: async (form) => {
       const values = formToObject(form);
@@ -157,6 +220,13 @@ export function openItemModal({ projectId, item = null, categories, onSaved }) {
         toast('金额格式不正确，最多两位小数', 'error');
         return false;
       }
+      const selectedReimburse = reimburseCategories.find((entry) => entry.id === values.reimburse_category_id);
+      const nights =
+        selectedReimburse?.countMode === 'days' ? Number(values.nights === '' ? 1 : values.nights) : null;
+      if (nights !== null && (!Number.isInteger(nights) || nights < 1 || nights > 999)) {
+        toast('天数应为 1-999 的整数', 'error');
+        return false;
+      }
       const payload = {
         title: values.title,
         category_id: values.category_id || null,
@@ -167,6 +237,8 @@ export function openItemModal({ projectId, item = null, categories, onSaved }) {
         invoice_no: values.invoice_no,
         reimburse_status: values.reimburse_status,
         deadline,
+        reimburse_category_id: values.reimburse_category_id || null,
+        nights,
       };
 
       if (!isEdit) {

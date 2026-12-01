@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { readJsonBody, readRawBody, sendJson } from './body.mjs';
 import { localDateString, readConfigFile, writeConfigFile } from './config.mjs';
-import { buildCsv, csvFilename } from './csv.mjs';
+import { buildCsv, buildReimburseSummaryCsv, csvFilename } from './csv.mjs';
 import { pickDirectory as defaultPickDirectory } from './directory-picker.mjs';
 import { buildProjectPdf } from './pdf-export.mjs';
 import { AppError, badRequest, notFound } from './errors.mjs';
@@ -55,16 +55,21 @@ function contentDisposition(filename, inline) {
   return `${inline ? 'inline' : 'attachment'}; filename="${asciiFallback}"; filename*=UTF-8''${encodeURIComponent(filename)}`;
 }
 
-/** 导出 PDF 的文件名：去掉 Windows 不允许的字符，带上日期。 */
-function pdfExportFilename(projectName) {
-  const base =
+/** 导出文件名的公共部分：去掉 Windows 不允许的字符。 */
+function pdfExportBaseName(projectName) {
+  return (
     String(projectName || '项目')
       .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '_')
       .replace(/\s+/g, ' ')
       .replace(/[. ]+$/, '')
       .trim()
-      .slice(0, 80) || '项目';
-  return `${base}-报销材料-${localDateString().replace(/-/g, '')}.pdf`;
+      .slice(0, 80) || '项目'
+  );
+}
+
+/** 导出 PDF 的文件名。 */
+function pdfExportFilename(projectName) {
+  return `${pdfExportBaseName(projectName)}-报销材料-${localDateString().replace(/-/g, '')}.pdf`;
 }
 
 function resolveFromHome(raw, homeDir) {
@@ -320,6 +325,46 @@ export function createApi({ repo, config, version, pickDirectory = defaultPickDi
     res.end(csv);
     return undefined;
   });
+
+  route('GET', /^\/api\/projects\/([^/]+)\/reimburse-summary$/, async ({ params }) => {
+    const summary = repo.reimburseSummary(params[0]);
+    return { ok: true, ...summary };
+  });
+
+  route('POST', /^\/api\/projects\/([^/]+)\/auto-classify$/, async ({ params }) => ({
+    ok: true,
+    ...repo.autoClassifyProjectItems(params[0]),
+  }));
+
+  route('GET', /^\/api\/projects\/([^/]+)\/reimburse-summary\.csv$/, async ({ res, params }) => {
+    const summary = repo.reimburseSummary(params[0]);
+    const csv = buildReimburseSummaryCsv(summary);
+    const filename = `${pdfExportBaseName(summary.projectName)}-报销汇总-${localDateString().replace(/-/g, '')}.csv`;
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Length': Buffer.byteLength(csv),
+      'Content-Disposition': `attachment; filename="${filename.replace(/[^\x20-\x7e]/g, '_')}"; filename*=UTF-8''${encodeURIComponent(filename)}`,
+      'Cache-Control': 'no-store',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    res.end(csv);
+    return undefined;
+  });
+
+  route('POST', /^\/api\/reimburse-categories$/, async ({ req }) => {
+    const body = await readJsonBody(req);
+    return { ok: true, reimburseCategory: repo.createReimburseCategory(body) };
+  }, 201);
+
+  route('PATCH', /^\/api\/reimburse-categories\/([^/]+)$/, async ({ req, params }) => {
+    const body = await readJsonBody(req);
+    return { ok: true, reimburseCategory: repo.updateReimburseCategory(params[0], body) };
+  });
+
+  route('DELETE', /^\/api\/reimburse-categories\/([^/]+)$/, async ({ params }) => ({
+    ok: true,
+    ...repo.deleteReimburseCategory(params[0]),
+  }));
 
   route('POST', /^\/api\/backup$/, async () => ({
     ok: true,

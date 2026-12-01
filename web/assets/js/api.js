@@ -104,6 +104,24 @@ export async function exportCsv(searchParams) {
   return filename;
 }
 
+/** 下载一个项目的报销分类汇总表（CSV）；返回保存的文件名。 */
+export async function exportReimburseSummary(projectId) {
+  let res;
+  try {
+    res = await fetch(`/api/projects/${encodeURIComponent(projectId)}/reimburse-summary.csv`);
+  } catch {
+    throw new Error('无法连接本地服务，请确认启动窗口仍在运行');
+  }
+  if (!res.ok) throw await readError(res);
+  const blob = await res.blob();
+  const filename = filenameFromDisposition(
+    res.headers.get('content-disposition'),
+    '报销汇总.csv',
+  );
+  downloadBlob(blob, filename);
+  return filename;
+}
+
 /** 把一个项目的全部材料合并成一个 PDF 并下载。 */
 export async function exportProjectPdf(projectId) {
   let res;

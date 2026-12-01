@@ -103,6 +103,30 @@ export default async function render(container) {
     Boolean(boot.activeDataDir) &&
     boot.configuredResolvedDataDir !== boot.activeDataDir;
 
+  const reimburseCategoryRows = (boot.reimbursementCategories ?? [])
+    .map(
+      (rc) => `
+      <tr>
+        <td>
+          <strong>${esc(rc.name)}</strong>
+          ${rc.builtin ? '<span class="badge outline">内置</span>' : ''}
+        </td>
+        <td class="small muted">${rc.usage} 个条目</td>
+        <td>
+          <button
+            class="btn sm ${rc.countMode === 'days' ? '' : 'ghost'}"
+            data-toggle-rc-mode="${esc(rc.id)}"
+            title="点击切换统计方式"
+          >${rc.countMode === 'days' ? '按天数' : '按单据数量'}</button>
+        </td>
+        <td class="row-actions">
+          <button class="btn sm ghost" data-rename-rc="${esc(rc.id)}">重命名</button>
+          <button class="btn sm ghost danger-text" data-delete-rc="${esc(rc.id)}">删除</button>
+        </td>
+      </tr>`,
+    )
+    .join('');
+
   container.innerHTML = `
     <div class="page-head">
       <div>
@@ -230,6 +254,22 @@ export default async function render(container) {
       </div>
       <p class="muted small" style="margin: 10px 0 0">
         凭据类型是“发票 / 行程单 / 付款记录”等材料名称；条目可以按需增删要求，类别模板只影响新建条目时的默认值。
+      </p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2>报销分类</h2>
+        <button class="btn sm primary" data-add-rc>＋ 新增分类</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>名称</th><th>使用情况</th><th>统计方式</th><th></th></tr></thead>
+          <tbody>${reimburseCategoryRows}</tbody>
+        </table>
+      </div>
+      <p class="muted small" style="margin: 10px 0 0">
+        报销分类用于项目页的「报销汇总」表（单据数量 / 天数与申报金额）。新建条目时会按类别和名称自动归类，可在条目里手动修改；删除分类后相关条目会变为「未分类」。
       </p>
     </div>
 
@@ -402,6 +442,103 @@ export default async function render(container) {
       try {
         await api.del(`/api/credential-types/${encodeURIComponent(type.id)}`);
         toast('凭据类型已删除', 'success');
+        await render(container);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  const reimburseCategories = () => state.boot?.reimbursementCategories ?? [];
+
+  container.querySelectorAll('[data-add-rc]').forEach((button) => {
+    button.addEventListener('click', () => {
+      openModal({
+        title: '新增报销分类',
+        body: `
+          <form>
+            <label class="field">
+              <span>名称 *</span>
+              <input name="name" maxlength="60" required placeholder="例如：会议费" />
+            </label>
+            <label class="field" style="margin-top: 12px">
+              <span>统计方式</span>
+              <select name="count_mode">
+                <option value="count">按单据数量</option>
+                <option value="days">按天数</option>
+              </select>
+            </label>
+          </form>`,
+        onOk: async (form) => {
+          const values = formToObject(form);
+          if (!values.name) {
+            toast('请输入名称', 'error');
+            return false;
+          }
+          await api.post('/api/reimburse-categories', { name: values.name, count_mode: values.count_mode });
+          toast('报销分类已新增', 'success');
+          await render(container);
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-rename-rc]').forEach((button) => {
+    button.addEventListener('click', () => {
+      const rc = reimburseCategories().find((entry) => entry.id === button.dataset.renameRc);
+      if (!rc) return;
+      openModal({
+        title: '重命名报销分类',
+        body: `<form><label class="field"><span>名称 *</span><input name="name" maxlength="60" required value="${esc(
+          rc.name,
+        )}" /></label></form>`,
+        onOk: async (form) => {
+          const name = formToObject(form).name;
+          if (!name) {
+            toast('请输入名称', 'error');
+            return false;
+          }
+          await api.patch(`/api/reimburse-categories/${encodeURIComponent(rc.id)}`, { name });
+          toast('已重命名', 'success');
+          await render(container);
+        },
+      });
+    });
+  });
+
+  container.querySelectorAll('[data-toggle-rc-mode]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const rc = reimburseCategories().find((entry) => entry.id === button.dataset.toggleRcMode);
+      if (!rc) return;
+      try {
+        await api.patch(`/api/reimburse-categories/${encodeURIComponent(rc.id)}`, {
+          count_mode: rc.countMode === 'days' ? 'count' : 'days',
+        });
+        toast(`「${rc.name}」已改为${rc.countMode === 'days' ? '按单据数量' : '按天数'}统计`, 'success');
+        await render(container);
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+  });
+
+  container.querySelectorAll('[data-delete-rc]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const rc = reimburseCategories().find((entry) => entry.id === button.dataset.deleteRc);
+      if (!rc) return;
+      const itemsNote =
+        rc.usage > 0
+          ? `有 ${rc.usage} 个条目正在使用该分类，删除后会变为“未分类”（条目和附件保留）。`
+          : '没有条目使用该分类。';
+      const confirmed = await confirmDialog({
+        title: '删除报销分类',
+        message: `确定删除「${rc.name}」吗？\n${itemsNote}`,
+        okText: '删除分类',
+      });
+      if (!confirmed) return;
+      try {
+        await api.del(`/api/reimburse-categories/${encodeURIComponent(rc.id)}`);
+        toast('报销分类已删除', 'success');
         await render(container);
       } catch (err) {
         toast(err.message, 'error');

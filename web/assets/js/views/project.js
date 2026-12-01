@@ -1,4 +1,4 @@
-import { api, exportProjectPdf, uploadAttachment } from '../api.js';
+import { api, exportProjectPdf, exportReimburseSummary, uploadAttachment } from '../api.js';
 import { refreshBoot, refreshMissingBadge, state } from '../state.js';
 import { attachmentChips, previewAttachment } from '../attachments.js';
 import {
@@ -21,9 +21,15 @@ export default async function render(container, { params, query } = {}) {
   const expanded = new Set();
   if (query?.get('item')) expanded.add(query.get('item'));
   let project = null;
+  let summary = null;
 
   async function load() {
     project = (await api.get(`/api/projects/${encodeURIComponent(projectId)}`)).project;
+    try {
+      summary = await api.get(`/api/projects/${encodeURIComponent(projectId)}/reimburse-summary`);
+    } catch {
+      summary = null;
+    }
   }
 
   function findItem(id) {
@@ -113,6 +119,81 @@ export default async function render(container, { params, query } = {}) {
                </div>`
             : ''
         }
+      </div>`;
+  }
+
+  function summaryCard() {
+    if (!summary) return '';
+    const rows = summary.rows
+      .map(
+        (row) => `
+        <tr>
+          <td>${esc(row.label)}. ${esc(row.name)}${
+            row.countMode === 'days' ? ' <span class="muted small">（按天数）</span>' : ''
+          }</td>
+          <td class="num">${row.countMode === 'days' ? `${row.nights} 天` : row.itemCount}</td>
+          <td class="num">${fmtMoney(row.totalCents)}</td>
+        </tr>`,
+      )
+      .join('');
+    const unclassifiedRow =
+      summary.unclassified.itemCount > 0
+        ? `<tr class="muted">
+             <td>未分类</td>
+             <td class="num">${summary.unclassified.itemCount}</td>
+             <td class="num">${fmtMoney(summary.unclassified.totalCents)}</td>
+           </tr>`
+        : '';
+    const hint =
+      summary.unclassified.itemCount > 0
+        ? `<p class="muted small" style="margin: 10px 0 0">有 ${summary.unclassified.itemCount} 个条目未设置报销分类（合计 ${fmtMoney(
+            summary.unclassified.totalCents,
+          )}），可在编辑条目时选择，或<button class="btn sm ghost" data-auto-classify style="margin-left: 4px">按类别一键归类</button>。</p>`
+        : '<p class="muted small" style="margin: 10px 0 0">单据数量为各分类下的条目数；住宿费按天数统计（每个条目默认 1 晚，可在编辑条目时修改）。</p>';
+    const mismatch = summary.total.matchesProjectTotal === false;
+    const diffCents = Math.abs(summary.total.totalCents - (summary.total.projectTotalCents ?? 0));
+    const mismatchWarning = mismatch
+      ? `<p class="small danger-text" style="margin: 8px 0 0">
+          ⚠ 合计与项目总金额不一致：汇总合计 ${fmtMoney(summary.total.totalCents)}，项目总金额 ${fmtMoney(
+            summary.total.projectTotalCents,
+          )}（相差 ${fmtMoney(diffCents)}）。请检查数据是否完整。
+        </p>`
+      : '';
+    return `
+      <div class="card">
+        <div class="card-head">
+          <h2>报销汇总</h2>
+          <div class="actions">
+            <button class="btn sm" data-export-summary title="导出分类汇总表（CSV，Excel 可直接打开）">导出汇总 CSV</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>分类</th>
+                <th class="num">单据数量 / 天数</th>
+                <th class="num">申报金额</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${rows}
+              ${unclassifiedRow}
+              <tr${mismatch ? ' class="danger-text"' : ''}>
+                <td><b>合计</b></td>
+                <td class="num">${summary.total.itemCount}</td>
+                <td class="num"><b>${fmtMoney(summary.total.totalCents)}</b></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="muted small" style="margin: 8px 0 0">
+          合计金额（大写）：${esc(summary.total.totalAmountWords || '零元整')}${
+            mismatch ? ' <span class="danger-text">（与项目总金额不一致）</span>' : ''
+          }
+        </p>
+        ${mismatchWarning}
+        ${hint}
       </div>`;
   }
 
@@ -218,6 +299,8 @@ export default async function render(container, { params, query } = {}) {
           <div class="req-files">${attachmentChips(project.attachments)}</div>
         </div>
       </div>
+
+      ${summaryCard()}
 
       <div class="card">
         <div class="card-head">
@@ -365,6 +448,7 @@ export default async function render(container, { params, query } = {}) {
         openItemModal({
           projectId: project.id,
           categories: state.boot.categories,
+          reimburseCategories: state.boot.reimbursementCategories ?? [],
           onSaved: reloadAndPaint,
         });
       });
@@ -412,6 +496,7 @@ export default async function render(container, { params, query } = {}) {
           projectId: project.id,
           item,
           categories: state.boot.categories,
+          reimburseCategories: state.boot.reimbursementCategories ?? [],
           onSaved: reloadAndPaint,
         });
       });
@@ -453,6 +538,42 @@ export default async function render(container, { params, query } = {}) {
 
     container.querySelectorAll('[data-export-pdf]').forEach((button) => {
       button.addEventListener('click', () => exportAllMaterials(button));
+    });
+
+    container.querySelectorAll('[data-auto-classify]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const data = await api.post(`/api/projects/${encodeURIComponent(project.id)}/auto-classify`);
+          toast(
+            data.updated > 0
+              ? `已按类别归类 ${data.updated} 个条目（${data.total - data.updated} 个无法自动识别，可手动设置）`
+              : '没有能自动归类的条目，请在编辑条目时手动选择',
+            data.updated > 0 ? 'success' : 'info',
+            6000,
+          );
+          await reloadAndPaint();
+        } catch (err) {
+          toast(err.message, 'error');
+          button.disabled = false;
+        }
+      });
+    });
+
+    container.querySelectorAll('[data-export-summary]').forEach((button) => {
+      button.addEventListener('click', async () => {
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+          const filename = await exportReimburseSummary(project.id);
+          toast(`已导出：${filename}`, 'success');
+        } catch (err) {
+          toast(err.message, 'error', 6000);
+        } finally {
+          button.disabled = false;
+        }
+      });
     });
 
     container.querySelectorAll('[data-edit-project]').forEach((button) => {
