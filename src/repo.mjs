@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import {
   backupDatabase,
+  DEFAULT_MEAL_RATE_CENTS,
   listBackups,
   sha256,
 } from './db.mjs';
@@ -35,7 +36,7 @@ const SORT_ORDERS = {
 
 const PROJECT_AGGREGATES = `
   (SELECT COUNT(*) FROM items i WHERE i.project_id = p.id) AS item_count,
-  (SELECT COALESCE(SUM(i.amount_cents), 0) FROM items i WHERE i.project_id = p.id) AS total_cents,
+  (SELECT COALESCE(SUM(i.amount_cents), 0) FROM items i WHERE i.project_id = p.id) AS items_total_cents,
   (SELECT COUNT(*) FROM items i WHERE i.project_id = p.id AND i.amount_cents IS NULL) AS missing_amount_count,
   (SELECT COUNT(*) FROM item_requirements r JOIN items i ON i.id = r.item_id
      WHERE i.project_id = p.id AND r.required = 1) AS required_total,
@@ -59,7 +60,8 @@ const PROJECT_AGGREGATES = `
 `;
 
 const PROJECT_SELECT = `
-  SELECT p.id, p.name, p.start_date, p.end_date, p.content, p.status, p.created_at, p.updated_at,
+  SELECT p.id, p.name, p.start_date, p.end_date, p.content, p.status, p.meal_days,
+         p.created_at, p.updated_at,
   ${PROJECT_AGGREGATES}
   FROM projects p
 `;
@@ -108,7 +110,28 @@ function nowIso() {
   return new Date().toISOString();
 }
 
-function mapProject(row) {
+/** 出差天数：含首尾；没有结束日期时按 1 天计。 */
+function tripDays(startDate, endDate) {
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = Date.parse(`${endDate}T00:00:00Z`);
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 1;
+  return Math.round((end - start) / 86400000) + 1;
+}
+
+/** 全局每天餐标（分）；缺省或数据异常时回退到默认 100 元。 */
+function readMealRateCents(db) {
+  const row = db.prepare("SELECT value FROM app_settings WHERE key = 'meal_rate_cents'").get();
+  const cents = Number(row?.value);
+  return Number.isSafeInteger(cents) && cents >= 0 ? cents : DEFAULT_MEAL_RATE_CENTS;
+}
+
+function mapProject(row, mealRateCents) {
+  const trip = tripDays(row.start_date, row.end_date);
+  const customMealDays = row.meal_days === null || row.meal_days === undefined ? null : Number(row.meal_days);
+  // 未单独设置时，餐标报销天数默认跟随出差天数（含首尾）；显式设为 0 表示不计餐补。
+  const mealDays = customMealDays ?? trip;
+  const mealCents = mealDays * mealRateCents;
+  const itemsTotalCents = row.items_total_cents ?? 0;
   return {
     id: row.id,
     name: row.name,
@@ -119,7 +142,13 @@ function mapProject(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     itemCount: row.item_count ?? 0,
-    totalCents: row.total_cents ?? 0,
+    itemsTotalCents,
+    mealDaysCustom: customMealDays,
+    mealDays,
+    tripDays: trip,
+    mealRateCents,
+    mealCents,
+    totalCents: itemsTotalCents + mealCents,
     missingAmountCount: row.missing_amount_count ?? 0,
     requiredTotal: row.required_total ?? 0,
     requiredDone: row.required_done ?? 0,
@@ -251,13 +280,14 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
       ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
       ORDER BY CASE p.status WHEN 'active' THEN 0 WHEN 'done' THEN 1 ELSE 2 END,
                p.start_date DESC, p.created_at DESC`;
-    return db.prepare(sql).all(...params).map(mapProject);
+    const mealRateCents = readMealRateCents(db);
+    return db.prepare(sql).all(...params).map((row) => mapProject(row, mealRateCents));
   }
 
   function getProject(id) {
     const row = db.prepare(`${PROJECT_SELECT} WHERE p.id = ?`).get(id);
     if (!row) return null;
-    const project = mapProject(row);
+    const project = mapProject(row, readMealRateCents(db));
 
     const itemRows = db
       .prepare(`${ITEM_SELECT} WHERE i.project_id = ? ORDER BY i.expense_date ASC, i.created_at ASC, i.rowid ASC`)
@@ -288,13 +318,14 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     const endDate = parseDateValue(data.end_date, '结束日期');
     if (endDate && endDate < startDate) throw badRequest('结束日期不能早于开始日期');
     const status = oneOf(data.status, PROJECT_STATUSES, '项目状态', 'active');
+    const mealDays = parseMealDays(data.meal_days);
 
     const id = crypto.randomUUID();
     const now = nowIso();
     db.prepare(
-      `INSERT INTO projects (id, name, start_date, end_date, content, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, name, startDate, endDate, content, status, now, now);
+      `INSERT INTO projects (id, name, start_date, end_date, content, status, meal_days, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(id, name, startDate, endDate, content, status, mealDays, now, now);
     return getProject(id);
   }
 
@@ -329,6 +360,10 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     if (data.status !== undefined) {
       fields.push('status = ?');
       params.push(oneOf(data.status, PROJECT_STATUSES, '项目状态'));
+    }
+    if (data.meal_days !== undefined) {
+      fields.push('meal_days = ?');
+      params.push(parseMealDays(data.meal_days));
     }
 
     if (fields.length === 0) return getProject(id);
@@ -401,6 +436,14 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     if (value === undefined || value === null || value === '') return null;
     const n = Number(value);
     if (!Number.isInteger(n) || n < 1 || n > 999) throw badRequest('天数应为 1-999 的整数');
+    return n;
+  }
+
+  /** 餐标报销天数：可空（跟随出差天数）；填写时必须是 0-3650 的整数，0 表示不计餐补。 */
+  function parseMealDays(value) {
+    if (value === undefined || value === null || value === '') return null;
+    const n = Number(value);
+    if (!Number.isInteger(n) || n < 0 || n > 3650) throw badRequest('餐标报销天数应为 0-3650 的整数');
     return n;
   }
 
@@ -496,10 +539,18 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     return { updated, total: rows.length };
   }
 
-  /** 项目报销汇总：每个分类的单据数量（或天数）与申报金额。 */
+  /** 项目报销汇总：每个分类的单据数量（或天数）与申报金额，并计入项目级餐饮补助。 */
   function reimburseSummary(projectId) {
-    const project = db.prepare('SELECT id, name FROM projects WHERE id = ?').get(projectId);
+    const project = db
+      .prepare('SELECT id, name, start_date, end_date, meal_days FROM projects WHERE id = ?')
+      .get(projectId);
     if (!project) throw notFound('项目不存在');
+
+    const mealRateCents = readMealRateCents(db);
+    const trip = tripDays(project.start_date, project.end_date);
+    const customMealDays = project.meal_days === null || project.meal_days === undefined ? null : Number(project.meal_days);
+    const mealDays = customMealDays ?? trip;
+    const mealCents = mealDays * mealRateCents;
 
     const agg = db
       .prepare(
@@ -536,22 +587,51 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
       totalCents: unclassified.total_cents ?? 0,
     };
 
-    const totalCents = rows.reduce((sum, row) => sum + row.totalCents, 0) + unclassifiedRow.totalCents;
-    // 项目总金额独立计算（全部条目），用于一致性检查：分类合计 + 未分类应恰好相等。
+    // 条目金额合计（不含餐饮补助），用于和项目级餐补分开核对。
+    const itemsTotalCents =
+      rows.reduce((sum, row) => sum + row.totalCents, 0) + unclassifiedRow.totalCents;
+
+    // 餐饮补助直接属于项目：天数 × 全局每天餐标，作为汇总表中的独立一行。
+    if (mealDays > 0) {
+      rows.push({
+        label: String(rows.length + 1),
+        id: 'meal_allowance',
+        kind: 'meal',
+        name: '餐饮补助',
+        countMode: 'days',
+        itemCount: 0,
+        totalCents: mealCents,
+        nights: mealDays,
+        mealRateCents,
+      });
+    }
+
+    const totalCents = itemsTotalCents + mealCents;
+    // 项目总金额 = 条目金额合计 + 餐饮补助，用于一致性检查。
     const projectTotal = db
       .prepare('SELECT COALESCE(SUM(amount_cents), 0) AS v FROM items WHERE project_id = ?')
       .get(projectId);
+    const projectTotalCents = (projectTotal.v ?? 0) + mealCents;
 
     return {
       projectName: project.name,
       rows,
       unclassified: unclassifiedRow,
+      meal: {
+        days: mealDays,
+        tripDays: trip,
+        customDays: customMealDays,
+        rateCents: mealRateCents,
+        cents: mealCents,
+      },
       total: {
         itemCount: rows.reduce((sum, row) => sum + row.itemCount, 0) + unclassifiedRow.itemCount,
+        itemsTotalCents,
+        mealCents,
         totalCents,
         totalAmountWords: amountToChineseWords(totalCents),
-        projectTotalCents: projectTotal.v ?? 0,
-        matchesProjectTotal: totalCents === (projectTotal.v ?? 0),
+        projectTotalCents,
+        matchesProjectTotal: totalCents === projectTotalCents,
       },
     };
   }
@@ -1158,6 +1238,21 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
   /* 设置 / 基础数据                                                     */
   /* ------------------------------------------------------------------ */
 
+  function getMealSettings() {
+    return { mealRateCents: readMealRateCents(db) };
+  }
+
+  /** 全局每天餐标（元）；0 表示不计餐补。 */
+  function updateMealRate(value) {
+    const cents = parseAmountToCents(value, '每日餐标');
+    if (cents === null) throw badRequest('每日餐标不能为空');
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('meal_rate_cents', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(String(cents));
+    return getMealSettings();
+  }
+
   function getBootstrap() {
     const credentialTypes = db
       .prepare(
@@ -1218,6 +1313,7 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
       credentialTypes,
       categories,
       reimbursementCategories: listReimburseCategories(),
+      settings: getMealSettings(),
       dataFile: dbPath,
       dbSizeBytes: safeSize(dbPath),
       attachmentBytes: attachmentBytes.v ?? 0,
@@ -1368,6 +1464,8 @@ export function createRepo(db, { dbPath, backupDir, maxUploadBytes = 50 * 1024 *
     exportRows,
     dashboard,
     getBootstrap,
+    getMealSettings,
+    updateMealRate,
     createCredentialType,
     updateCredentialType,
     deleteCredentialType,

@@ -54,7 +54,12 @@ test('项目：创建、校验、更新与列表统计', () => {
     const list = t.repo.listProjects({ q: '浙大' });
     assert.equal(list.length, 1);
     assert.equal(list[0].itemCount, 1);
-    assert.equal(list[0].totalCents, 123450);
+    // 11-10 ~ 11-12 共 3 天，默认餐标 100 元/天，项目总金额包含餐补。
+    assert.equal(list[0].itemsTotalCents, 123450);
+    assert.equal(list[0].mealDays, 3);
+    assert.equal(list[0].mealRateCents, 10000);
+    assert.equal(list[0].mealCents, 30000);
+    assert.equal(list[0].totalCents, 153450);
 
     const updated = t.repo.updateProject(project.id, { status: 'done', end_date: '2026-11-13' });
     assert.equal(updated.status, 'done');
@@ -379,6 +384,32 @@ test('类别：新增与删除（条目转为未分类、默认凭据一并删�
     assert.equal(t.repo.search({ q: '油费' }).total, 1);
     assert.throws(() => t.repo.deleteCategory(category.id), /不存在/);
     assert.throws(() => t.repo.setCategoryRequirements(category.id, []), /类别不存在/);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('升级：v2 数据文件自动补上全局餐标与项目餐补天数', () => {
+  const t = makeTempDb();
+  try {
+    seedProject(t.repo);
+    // 构造 v2 数据文件：去掉 v3 才引入的全局设置表和项目餐补天数列。
+    t.db.exec('DROP TABLE app_settings');
+    t.db.exec('ALTER TABLE projects DROP COLUMN meal_days');
+    t.db.exec('PRAGMA user_version = 2');
+    t.db.close();
+
+    const db = openDatabase(t.dbPath);
+    try {
+      assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+      const columns = db.prepare('PRAGMA table_info(projects)').all().map((row) => row.name);
+      assert.ok(columns.includes('meal_days'));
+      const setting = db.prepare("SELECT value FROM app_settings WHERE key = 'meal_rate_cents'").get();
+      assert.equal(setting.value, '10000');
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM projects').get().n, 1);
+    } finally {
+      db.close();
+    }
   } finally {
     t.cleanup();
   }

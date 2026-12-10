@@ -66,8 +66,12 @@ export function buildReimburseSummaryCsv(summary) {
   push([`报销汇总：${summary.projectName}`, '', `导出日期 ${localDateString()}`]);
   push(['分类', '单据数量/天数', '申报金额（元）']);
   for (const row of summary.rows) {
+    const name =
+      row.kind === 'meal'
+        ? `${row.label}. ${row.name}（${(row.mealRateCents / 100).toFixed(2)} 元/天）`
+        : `${row.label}. ${row.name}`;
     push([
-      `${row.label}. ${row.name}`,
+      name,
       row.countMode === 'days' ? `${row.nights} 天` : String(row.itemCount),
       (row.totalCents / 100).toFixed(2),
     ]);

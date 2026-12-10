@@ -82,6 +82,11 @@ export default async function render(container, { query } = {}) {
                         <td class="num">
                           ${fmtMoney(project.totalCents)}
                           ${
+                            project.mealCents > 0
+                              ? `<div class="small muted">含餐补 ${fmtMoney(project.mealCents)}</div>`
+                              : ''
+                          }
+                          ${
                             project.missingAmountCount > 0
                               ? `<div class="small muted">${project.missingAmountCount} 条未填金额</div>`
                               : ''

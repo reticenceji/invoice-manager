@@ -12,6 +12,7 @@ import {
 
 export function openProjectModal({ project = null, onSaved }) {
   const isEdit = Boolean(project);
+  const trip = tripDays(project?.startDate, project?.endDate);
   const body = `
     <form class="form-grid">
       <label class="field span-2">
@@ -40,13 +41,40 @@ export function openProjectModal({ project = null, onSaved }) {
           <option value="archived" ${project?.status === 'archived' ? 'selected' : ''}>已归档</option>
         </select>
       </label>
+      <label class="field">
+        <span>餐标报销天数</span>
+        <input
+          name="meal_days"
+          type="number"
+          min="0"
+          max="3650"
+          step="1"
+          value="${project?.mealDaysCustom ?? ''}"
+          placeholder="默认 ${trip} 天"
+          autocomplete="off"
+        />
+        <small class="muted" data-meal-hint>留空则按出差天数（含首尾，当前 ${trip} 天）自动计算；填 0 表示不计餐补。</small>
+      </label>
     </form>`;
 
   openModal({
     title: isEdit ? '编辑项目' : '新建项目',
     body,
     okText: isEdit ? '保存' : '创建',
-    onMount: (root) => bindDateInputs(root),
+    onMount: (root) => {
+      bindDateInputs(root);
+      const mealInput = root.querySelector('[name="meal_days"]');
+      const startInput = root.querySelector('[name="start_date"]');
+      const endInput = root.querySelector('[name="end_date"]');
+      const hint = root.querySelector('[data-meal-hint]');
+      const refreshHint = () => {
+        const days = tripDays(parseDateText(startInput?.value), parseDateText(endInput?.value));
+        if (mealInput) mealInput.placeholder = `默认 ${days} 天`;
+        if (hint) hint.textContent = `留空则按出差天数（含首尾，当前 ${days} 天）自动计算；填 0 表示不计餐补。`;
+      };
+      startInput?.addEventListener('input', refreshHint);
+      endInput?.addEventListener('input', refreshHint);
+    },
     onOk: async (form) => {
       const values = formToObject(form);
       if (!values.name || !values.content) {
@@ -67,12 +95,23 @@ export function openProjectModal({ project = null, onSaved }) {
         toast('结束日期不能早于开始日期', 'error');
         return false;
       }
+      const rawMealDays = String(values.meal_days ?? '').trim();
+      let mealDays = null;
+      if (rawMealDays !== '') {
+        const parsed = Number(rawMealDays);
+        if (!Number.isInteger(parsed) || parsed < 0 || parsed > 3650) {
+          toast('餐标报销天数应为 0-3650 的整数', 'error');
+          return false;
+        }
+        mealDays = parsed;
+      }
       const payload = {
         name: values.name,
         content: values.content,
         start_date: startDate,
         end_date: endDate,
         status: values.status,
+        meal_days: mealDays,
       };
       if (isEdit) {
         await api.patch(`/api/projects/${encodeURIComponent(project.id)}`, payload);
@@ -84,4 +123,13 @@ export function openProjectModal({ project = null, onSaved }) {
       await onSaved?.();
     },
   });
+}
+
+/** 出差天数：含首尾；结束日期为空或无效时按 1 天计。 */
+function tripDays(startDate, endDate) {
+  if (!startDate) return 1;
+  const start = Date.parse(`${startDate}T00:00:00Z`);
+  const end = endDate ? Date.parse(`${endDate}T00:00:00Z`) : NaN;
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return 1;
+  return Math.round((end - start) / 86400000) + 1;
 }

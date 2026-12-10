@@ -4,7 +4,18 @@ import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { timestampForFile } from './config.mjs';
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
+
+/** 全局设置默认值：每天餐标 100 元（餐饮补助按天计算）。 */
+export const DEFAULT_MEAL_RATE_CENTS = 10000;
+
+/** 全局设置表（键值对），目前用于存放每天餐标。 */
+const APP_SETTINGS_TABLE_SQL = `
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+);
+`;
 
 /** 报销分类表单独成段：v1→v2 迁移时只重放这一段，避免索引引用尚不存在的列。 */
 const REIMBURSE_TABLE_SQL = `
@@ -26,6 +37,7 @@ CREATE TABLE IF NOT EXISTS projects (
   end_date TEXT,
   content TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL DEFAULT 'active' CHECK (status IN ('active', 'done', 'archived')),
+  meal_days INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 );
@@ -83,6 +95,7 @@ CREATE TABLE IF NOT EXISTS item_requirements (
 );
 
 ${REIMBURSE_TABLE_SQL}
+${APP_SETTINGS_TABLE_SQL}
 CREATE TABLE IF NOT EXISTS attachments (
   id TEXT PRIMARY KEY,
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -189,6 +202,7 @@ export function openDatabase(dbPath) {
 function migrateDatabase(db, fromVersion, dbPath) {
   const steps = [];
   if (fromVersion < 2) steps.push(migrateToV2);
+  if (fromVersion < 3) steps.push(migrateToV3);
 
   const { n: hasData } = db.prepare('SELECT COUNT(*) AS n FROM projects').get();
   if (hasData > 0) {
@@ -229,6 +243,16 @@ function migrateToV2(db) {
   seedReimburseDefaults(db);
 }
 
+/** v2 → v3：新增全局设置表（每天餐标）和项目上的餐标报销天数字段。 */
+function migrateToV3(db) {
+  db.exec(APP_SETTINGS_TABLE_SQL);
+  const columns = db.prepare('PRAGMA table_info(projects)').all().map((row) => row.name);
+  if (!columns.includes('meal_days')) {
+    db.exec('ALTER TABLE projects ADD COLUMN meal_days INTEGER');
+  }
+  seedAppSettings(db);
+}
+
 function seedDefaults(db) {
   const now = new Date().toISOString();
   const insertType = db.prepare(
@@ -250,6 +274,15 @@ function seedDefaults(db) {
   }
 
   seedReimburseDefaults(db);
+  seedAppSettings(db);
+}
+
+/** 写入默认全局设置；使用 INSERT OR IGNORE，避免覆盖用户已改过的餐标。 */
+function seedAppSettings(db) {
+  db.prepare('INSERT OR IGNORE INTO app_settings (key, value) VALUES (?, ?)').run(
+    'meal_rate_cents',
+    String(DEFAULT_MEAL_RATE_CENTS),
+  );
 }
 
 function seedReimburseDefaults(db) {

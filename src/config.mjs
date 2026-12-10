@@ -7,7 +7,7 @@ export const HOME_DIR = process.env.INVOICE_HOME ? path.resolve(process.env.INVO
 export const CONFIG_PATH = process.env.INVOICE_CONFIG
   ? path.resolve(process.env.INVOICE_CONFIG)
   : path.join(HOME_DIR, 'config.json');
-export const VERSION = '1.4.0';
+export const VERSION = '1.5.0';
 
 const DEFAULTS = {
   dataDir: 'data',

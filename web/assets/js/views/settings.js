@@ -131,7 +131,7 @@ export default async function render(container) {
     <div class="page-head">
       <div>
         <h1>设置</h1>
-        <p class="sub">凭据类型、类别默认凭据与数据文件</p>
+        <p class="sub">凭据类型、类别默认凭据、全局餐标与数据文件</p>
       </div>
     </div>
 
@@ -275,6 +275,34 @@ export default async function render(container) {
 
     <div class="card">
       <div class="card-head">
+        <h2>餐饮补助</h2>
+        <span class="muted small">全局餐标，应用到所有项目</span>
+      </div>
+      <form id="mealForm" class="form-grid">
+        <label class="field">
+          <span>每天餐标（元/天）*</span>
+          <input
+            name="meal_rate"
+            type="number"
+            min="0"
+            step="0.01"
+            required
+            value="${((boot.settings?.mealRateCents ?? 10000) / 100).toFixed(2)}"
+          />
+        </label>
+        <div class="field span-2">
+          <p class="muted small" style="margin: 0">
+            项目餐补 = 餐标报销天数 × 每天餐标。天数默认按出差天数（含首尾）计算，可在新建/编辑项目时单独修改，填 0 表示不计餐补。
+          </p>
+        </div>
+        <div class="actions span-2">
+          <button class="btn primary" type="submit">保存餐标</button>
+        </div>
+      </form>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h2>类别默认凭据</h2>
         <div class="actions" style="gap: 10px; align-items: center">
           <span class="muted small">新建条目选择类别时自动带出，可在条目内逐条调整</span>
@@ -354,6 +382,22 @@ export default async function render(container) {
     if (!input) return;
     input.value = 'data';
     input.focus();
+  });
+
+  const mealForm = container.querySelector('#mealForm');
+  mealForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const values = formToObject(mealForm);
+    const submitButton = mealForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await api.put('/api/settings/meal', { meal_rate: values.meal_rate });
+      toast('餐标已保存，项目餐补与报销汇总已按新标准更新', 'success');
+      await render(container);
+    } catch (err) {
+      toast(err.message, 'error', 7000);
+      submitButton.disabled = false;
+    }
   });
 
   const pickDirButton = container.querySelector('[data-pick-dir]');

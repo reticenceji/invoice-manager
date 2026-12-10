@@ -129,7 +129,11 @@ export default async function render(container, { params, query } = {}) {
         (row) => `
         <tr>
           <td>${esc(row.label)}. ${esc(row.name)}${
-            row.countMode === 'days' ? ' <span class="muted small">（按天数）</span>' : ''
+            row.kind === 'meal'
+              ? ` <span class="muted small">（${fmtMoney(row.mealRateCents)}/天）</span>`
+              : row.countMode === 'days'
+                ? ' <span class="muted small">（按天数）</span>'
+                : ''
           }</td>
           <td class="num">${row.countMode === 'days' ? `${row.nights} 天` : row.itemCount}</td>
           <td class="num">${fmtMoney(row.totalCents)}</td>
@@ -150,6 +154,17 @@ export default async function render(container, { params, query } = {}) {
             summary.unclassified.totalCents,
           )}），可在编辑条目时选择，或<button class="btn sm ghost" data-auto-classify style="margin-left: 4px">按类别一键归类</button>。</p>`
         : '<p class="muted small" style="margin: 10px 0 0">单据数量为各分类下的条目数；住宿费按天数统计（每个条目默认 1 晚，可在编辑条目时修改）。</p>';
+    const mealHint = `<p class="muted small" style="margin: 6px 0 0">餐饮补助按项目 ${summary.meal.days} 天 × ${fmtMoney(
+      summary.meal.rateCents,
+    )}/天 计算，天数默认跟随出差天数，可在编辑项目时调整或填 0 关闭。</p>`;
+    const mealBreakdown =
+      summary.total.mealCents > 0
+        ? `<p class="muted small" style="margin: 8px 0 0">合计 = 条目 ${fmtMoney(
+            summary.total.itemsTotalCents,
+          )} + 餐饮补助 ${fmtMoney(summary.total.mealCents)}（${summary.meal.days} 天 × ${fmtMoney(
+            summary.meal.rateCents,
+          )}/天）</p>`
+        : '';
     const mismatch = summary.total.matchesProjectTotal === false;
     const diffCents = Math.abs(summary.total.totalCents - (summary.total.projectTotalCents ?? 0));
     const mismatchWarning = mismatch
@@ -192,8 +207,10 @@ export default async function render(container, { params, query } = {}) {
             mismatch ? ' <span class="danger-text">（与项目总金额不一致）</span>' : ''
           }
         </p>
+        ${mealBreakdown}
         ${mismatchWarning}
         ${hint}
+        ${mealHint}
       </div>`;
   }
 
@@ -285,6 +302,13 @@ export default async function render(container, { params, query } = {}) {
           <span>总金额 <b>${fmtMoney(project.totalCents)}</b>${
             project.missingAmountCount > 0 ? `（${project.missingAmountCount} 条未填）` : ''
           }</span>
+          ${
+            project.mealCents > 0
+              ? `<span>餐饮补助 <b>${fmtMoney(project.mealCents)}</b>（${project.mealDays} 天 × ${fmtMoney(
+                  project.mealRateCents,
+                )}/天）</span>`
+              : ''
+          }
           <span>凭据齐备条目 <b>${project.readyItems}/${project.itemCount}</b></span>
           <span>待补必需凭据 <b>${project.missingRequired}</b> 项</span>
         </div>

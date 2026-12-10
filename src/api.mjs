@@ -377,6 +377,11 @@ export function createApi({ repo, config, version, pickDirectory = defaultPickDi
     return saveDataDirSetting({ config, repo, body });
   });
 
+  route('PUT', /^\/api\/settings\/meal$/, async ({ req }) => {
+    const body = await readJsonBody(req);
+    return { ok: true, settings: repo.updateMealRate(body.meal_rate) };
+  });
+
   route('POST', /^\/api\/pick-directory$/, async ({ req }) => {
     const body = await readJsonBody(req);
     const homeDir = config.homeDir || path.dirname(config.configFile);

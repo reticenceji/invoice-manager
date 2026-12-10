@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { amountToChineseWords } from '../src/chinese-amount.mjs';
-import { makeTempDb, postJson, patchJson, seedProject, startTestServer } from './helpers.mjs';
+import { makeTempDb, postJson, patchJson, putJson, seedProject, startTestServer } from './helpers.mjs';
 
 test('人民币大写：常见金额与跨段补零规则', () => {
   const cases = [
@@ -137,15 +137,20 @@ test('报销汇总：分类统计、天数、未分类与合计', () => {
     assert.equal(byName.get('飞机票').itemCount, 1);
     assert.equal(byName.get('住宿费').itemCount, 2);
     assert.equal(byName.get('住宿费').nights, 3); // 2 + 默认 1
+    assert.equal(byName.get('餐饮补助').nights, 3); // 项目 11-10 ~ 11-12 共 3 天
+    assert.equal(byName.get('餐饮补助').totalCents, 30000);
     assert.equal(summary.unclassified.itemCount, 1);
     assert.equal(summary.unclassified.totalCents, 6600);
     assert.equal(summary.total.itemCount, 6);
-    assert.equal(summary.total.totalCents, 162150);
-    assert.equal(summary.total.totalAmountWords, '壹仟陆佰贰拾壹元伍角整');
-    assert.equal(summary.total.projectTotalCents, 162150);
+    assert.equal(summary.total.itemsTotalCents, 162150);
+    assert.equal(summary.total.mealCents, 30000);
+    assert.equal(summary.total.totalCents, 192150);
+    assert.equal(summary.total.totalAmountWords, '壹仟玖佰贰拾壹元伍角整');
+    assert.equal(summary.total.projectTotalCents, 192150);
     assert.equal(summary.total.matchesProjectTotal, true);
-    // 行号连续编号
-    assert.deepEqual(summary.rows.map((row) => row.label), ['1', '2', '3', '4', '5', '6']);
+    // 行号连续编号，餐饮补助作为项目级独立一行排在最后
+    assert.deepEqual(summary.rows.map((row) => row.label), ['1', '2', '3', '4', '5', '6', '7']);
+    assert.equal(summary.rows.at(-1).kind, 'meal');
 
     assert.throws(() => t.repo.reimburseSummary('not-exists'), /项目不存在/);
   } finally {
@@ -233,11 +238,106 @@ test('一致性检查：汇总合计与项目总金额不符时标记（模拟�
     t.db.exec('PRAGMA foreign_keys = ON');
 
     const summary = t.repo.reimburseSummary(project.id);
-    assert.equal(summary.total.projectTotalCents, 3550);
-    assert.equal(summary.total.totalCents, 0);
+    assert.equal(summary.total.projectTotalCents, 33550); // 条目 35.50 + 3 天餐补 300
+    assert.equal(summary.total.totalCents, 30000); // 只剩餐补行，条目金额丢失
     assert.equal(summary.total.matchesProjectTotal, false);
   } finally {
     t.cleanup();
+  }
+});
+
+test('餐饮补助：全局餐标、项目天数与汇总联动', () => {
+  const t = makeTempDb();
+  try {
+    const project = seedProject(t.repo); // 11-10 ~ 11-12 共 3 天
+    assert.equal(project.tripDays, 3);
+    assert.equal(project.mealDaysCustom, null);
+    assert.equal(project.mealDays, 3);
+    assert.equal(project.mealRateCents, 10000);
+    assert.equal(project.mealCents, 30000);
+    assert.equal(project.itemsTotalCents, 0);
+    assert.equal(project.totalCents, 30000);
+
+    // 全局餐标修改后，所有项目立即按新标准计算
+    assert.deepEqual(t.repo.updateMealRate('120'), { mealRateCents: 12000 });
+    assert.equal(t.repo.getProject(project.id).mealCents, 36000);
+
+    // 项目可单独覆盖天数；0 表示不计餐补
+    assert.equal(t.repo.updateProject(project.id, { meal_days: 2 }).mealCents, 24000);
+    const disabled = t.repo.updateProject(project.id, { meal_days: 0 });
+    assert.equal(disabled.mealDaysCustom, 0);
+    assert.equal(disabled.mealDays, 0);
+    assert.equal(disabled.mealCents, 0);
+    assert.equal(disabled.totalCents, 0);
+    const zeroSummary = t.repo.reimburseSummary(project.id);
+    assert.equal(zeroSummary.rows.some((row) => row.kind === 'meal'), false);
+    assert.equal(zeroSummary.total.totalCents, 0);
+
+    // 清空后回到“跟随出差天数”
+    const restored = t.repo.updateProject(project.id, { meal_days: null });
+    assert.equal(restored.mealDaysCustom, null);
+    assert.equal(restored.mealDays, 3);
+
+    // 没有结束日期的项目按 1 天计
+    const oneDay = t.repo.createProject({ name: '当天往返', content: 'x', start_date: '2026-12-01' });
+    assert.equal(oneDay.tripDays, 1);
+    assert.equal(oneDay.mealCents, 12000);
+
+    // 校验
+    assert.throws(() => t.repo.updateMealRate(''), /不能为空/);
+    assert.throws(() => t.repo.updateMealRate('abc'), /格式/);
+    assert.throws(() => t.repo.updateProject(project.id, { meal_days: -1 }), /餐标报销天数/);
+    assert.throws(() => t.repo.updateProject(project.id, { meal_days: 3651 }), /餐标报销天数/);
+
+    // 汇总中包含餐补行，且合计与项目总金额一致
+    const summary = t.repo.reimburseSummary(project.id);
+    assert.equal(summary.meal.rateCents, 12000);
+    assert.equal(summary.meal.days, 3);
+    assert.equal(summary.rows.at(-1).name, '餐饮补助');
+    assert.equal(summary.rows.at(-1).totalCents, 36000);
+    assert.equal(summary.total.totalCents, 36000);
+    assert.equal(summary.total.matchesProjectTotal, true);
+  } finally {
+    t.cleanup();
+  }
+});
+
+test('HTTP：全局餐标设置生效并反映到项目总金额', async () => {
+  const s = await startTestServer();
+  try {
+    const created = await postJson(s.base, '/api/projects', {
+      name: '杭州浙大出差',
+      start_date: '2026-11-10',
+      end_date: '2026-11-12',
+      content: '会议',
+    });
+    const projectId = created.data.project.id;
+    assert.equal(created.data.project.mealCents, 30000);
+    assert.equal(created.data.project.totalCents, 30000);
+
+    const saved = await putJson(s.base, '/api/settings/meal', { meal_rate: '150.5' });
+    assert.equal(saved.status, 200);
+    assert.equal(saved.data.settings.mealRateCents, 15050);
+
+    const boot = await (await fetch(`${s.base}/api/bootstrap`)).json();
+    assert.equal(boot.settings.mealRateCents, 15050);
+
+    const summary = await (await fetch(`${s.base}/api/projects/${projectId}/reimburse-summary`)).json();
+    assert.equal(summary.meal.rateCents, 15050);
+    assert.equal(summary.meal.cents, 45150);
+    assert.equal(summary.total.totalCents, 45150);
+
+    const patched = await patchJson(s.base, `/api/projects/${projectId}`, { meal_days: 2 });
+    assert.equal(patched.data.project.mealDaysCustom, 2);
+    assert.equal(patched.data.project.mealCents, 30100);
+    assert.equal(patched.data.project.totalCents, 30100);
+
+    const bad = await putJson(s.base, '/api/settings/meal', { meal_rate: 'abc' });
+    assert.equal(bad.status, 400);
+    const badDays = await patchJson(s.base, `/api/projects/${projectId}`, { meal_days: -2 });
+    assert.equal(badDays.status, 400);
+  } finally {
+    await s.close();
   }
 });
 
@@ -270,8 +370,11 @@ test('HTTP：报销汇总接口与 CSV 导出', async () => {
     const byName = new Map(summary.rows.map((row) => [row.name, row]));
     assert.equal(byName.get('住宿费').nights, 2);
     assert.equal(byName.get('行李托运费').itemCount, 1);
+    // 项目没有结束日期，出差天数按 1 天计
+    assert.equal(byName.get('餐饮补助').nights, 1);
+    assert.equal(byName.get('餐饮补助').totalCents, 10000);
     assert.equal(summary.unclassified.itemCount, 0);
-    assert.equal(summary.total.totalCents, 130150);
+    assert.equal(summary.total.totalCents, 140150);
 
     const badCategory = await patchJson(s.base, `/api/items/${food.data.item.id}`, {
       reimburse_category_id: 'not-exists',
@@ -289,8 +392,9 @@ test('HTTP：报销汇总接口与 CSV 导出', async () => {
     assert.ok(csvText.includes('1. 车、船票'));
     assert.ok(csvText.includes('6. 住宿费,2 天,400.00'));
     assert.ok(csvText.includes('5. 行李托运费,1,66.00'));
-    assert.ok(csvText.includes('合计,,1301.50'));
-    assert.ok(csvText.includes('合计金额（大写）,壹仟叁佰零壹元伍角整,'));
+    assert.ok(csvText.includes('7. 餐饮补助（100.00 元/天）,1 天,100.00'));
+    assert.ok(csvText.includes('合计,,1401.50'));
+    assert.ok(csvText.includes('合计金额（大写）,壹仟肆佰零壹元伍角整,'));
 
     const missing = await fetch(`${s.base}/api/projects/not-exists/reimburse-summary.csv`);
     assert.equal(missing.status, 404);
