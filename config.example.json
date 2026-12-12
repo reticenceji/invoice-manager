@@ -1,7 +1,5 @@
 {
   "dataDir": "data",
-  "port": 8737,
-  "openBrowser": true,
   "autoBackup": true,
   "maxUploadMB": 50
 }

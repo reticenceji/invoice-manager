@@ -1,0 +1,65 @@
+# 桌面应用构建（Tauri 2）。
+#
+# 作用：在 Linux 和 Windows 上构建安装包 / 便携程序，并作为工作流产物上传。
+# 说明：这是「Windows 预留」的构建入口——本机只在 Linux 上验证过；
+#       推送到 GitHub 之前这个工作流不会运行，Windows 产物也尚未经过实机验收。
+#
+# 项目不依赖 npm：没有 package.json，直接用 Rust 工具链构建（`cargo tauri build`）。
+# 版本发布（tag 触发）时把产物作为附件挂到 Release，需要时可改成正式发布流程。
+
+name: Build
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux (deb + AppImage)
+            os: ubuntu-24.04
+          - name: Windows (NSIS 安装包)
+            os: windows-latest
+
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - name: 安装 Tauri 的 Linux 系统依赖
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev \
+            libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf
+
+      - name: 单元测试与对拍测试
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: src-tauri
+
+      - name: 上传构建产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.os }}-bundles
+          path: |
+            src-tauri/target/release/bundle/deb/*.deb
+            src-tauri/target/release/bundle/appimage/*.AppImage
+            src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: warn

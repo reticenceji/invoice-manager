@@ -79,7 +79,7 @@ async function init() {
     await loadBoot();
   } catch (err) {
     document.getElementById('app').innerHTML = errorCard(
-      `无法连接本地服务或加载基础数据：${err.message}。请确认启动窗口仍在运行，然后刷新页面。`,
+      `加载基础数据失败：${err.message}。请重新打开应用再试；如反复出现，请检查数据文件是否被其他程序占用或已损坏。`,
     );
     return;
   }

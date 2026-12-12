@@ -1,4 +1,4 @@
-import { api } from '../api.js';
+import { api, relaunchApp } from '../api.js';
 import { refreshBoot, state } from '../state.js';
 import { confirmDialog, esc, fmtBytes, formToObject, openModal, toast } from '../ui.js';
 
@@ -163,7 +163,7 @@ export default async function render(container) {
       </div>
       <form id="dataDirForm" class="form-grid" style="margin-top: 14px">
         <div class="field span-2">
-          <span id="dataDirLabel">新的数据目录（绝对路径，或相对程序目录的路径）</span>
+          <span id="dataDirLabel">新的数据目录（绝对路径，或相对配置文件所在目录的路径）</span>
           <div class="input-with-button">
             <input
               id="dataDirInput"
@@ -185,6 +185,7 @@ export default async function render(container) {
           <button class="btn primary" type="submit">保存目录</button>
           <button class="btn ghost" type="button" data-default-dir>填入默认 data</button>
           <button class="btn ghost" type="button" data-open-config>打开配置目录</button>
+          <button class="btn ghost" type="button" data-relaunch title="修改数据目录后需要重启才能生效">重启应用</button>
         </div>
       </form>
       <p class="muted small" style="margin: 12px 0 0">
@@ -319,10 +320,10 @@ export default async function render(container) {
       <div class="card-head"><h2>关于</h2><span class="muted small">v${esc(boot.version ?? '')}</span></div>
       <ul class="about-list">
         <li>数据为单个 SQLite 文件，附件以二进制内嵌，复制该文件即可备份/迁移。</li>
-        <li>服务只监听 127.0.0.1，不对外网或局域网开放。</li>
-        <li>修改数据位置：在「数据保存位置」中修改后重启程序；也可直接编辑程序目录的 config.json，或设置环境变量 <code class="mono">INVOICE_DATA_DIR</code>。</li>
-        <li>便携版：数据与 config.json 默认位于 EXE 所在目录；若该目录不可写，会改用 <code class="mono">%LOCALAPPDATA%\InvoiceManager\home</code>。</li>
-        <li>退出程序：在启动窗口按 Ctrl+C，或关闭控制台窗口。</li>
+        <li>数据只在本机处理：应用不监听任何网络端口，前端与后端通过应用内部通道通信。</li>
+        <li>修改数据位置：在「数据保存位置」中修改后重启应用；也可直接编辑 config.json，或设置环境变量 <code class="mono">INVOICE_DATA_DIR</code>。</li>
+        <li>配置文件位置：便携运行时放在程序所在目录（该目录不可写时改用系统配置目录）；通过安装包安装时位于系统配置目录。</li>
+        <li>退出：关闭窗口即可；每次操作后数据都已写入数据库文件。</li>
       </ul>
     </div>
   `;
@@ -331,7 +332,7 @@ export default async function render(container) {
     button.addEventListener('click', async () => {
       try {
         await api.post('/api/open-data-dir');
-        toast('已在资源管理器中打开数据目录', 'success');
+        toast('已打开数据目录', 'success');
       } catch (err) {
         toast(err.message, 'error');
       }
@@ -426,6 +427,21 @@ export default async function render(container) {
     try {
       await api.post('/api/open-config-dir');
       toast('已打开配置目录', 'success');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  });
+
+  container.querySelector('[data-relaunch]')?.addEventListener('click', async () => {
+    const confirmed = await confirmDialog({
+      title: '重启应用',
+      message: '确定现在重启吗？尚未保存的输入会丢失。',
+      okText: '立即重启',
+      danger: false,
+    });
+    if (!confirmed) return;
+    try {
+      await relaunchApp();
     } catch (err) {
       toast(err.message, 'error');
     }

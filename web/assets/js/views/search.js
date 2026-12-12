@@ -269,6 +269,8 @@ export default async function render(container, { query } = {}) {
     button.disabled = true;
     try {
       const name = await exportCsv(buildParams());
+      // 用户在“另存为”对话框里取消时不提示。
+      if (!name) return;
       toast(`已导出 ${name}`, 'success');
     } catch (err) {
       toast(err.message, 'error');

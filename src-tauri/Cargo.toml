@@ -1,0 +1,51 @@
+[package]
+name = "invoice-manager"
+version = "2.0.0"
+description = "发票报销管家：按「项目 → 报销条目 → 凭据清单」管理出差与报销材料"
+edition = "2021"
+default-run = "invoice-manager"
+publish = false
+
+[lib]
+name = "invoice_manager"
+
+[[bin]]
+name = "invoice-manager"
+path = "src/main.rs"
+
+[features]
+# 生成演示数据的开发工具（cargo run --features seed-demo --bin seed-demo -- data-demo）。
+# 默认不构建，这样安装包里不会带上它。
+seed-demo = []
+
+[[bin]]
+name = "seed-demo"
+path = "src/bin/seed_demo.rs"
+required-features = ["seed-demo"]
+
+[build-dependencies]
+tauri-build = { version = "2.8.0", features = [] }
+
+[dependencies]
+tauri = { version = "2.13.0", features = [] }
+tauri-plugin-dialog = "2.9.0"
+tauri-plugin-opener = "2.7.3"
+tauri-plugin-single-instance = "2.5.5"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["preserve_order"] }
+uuid = { version = "1.0", features = ["v4"] }
+sha2 = "0.11"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+regex = "1.0"
+url = "2.5"
+percent-encoding = "2.3"
+lopdf = "0.48"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+panic = "abort"
+strip = true

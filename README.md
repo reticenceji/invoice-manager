@@ -1,6 +1,6 @@
 # 发票报销管家
 
-一个运行在本机的个人发票报销管理器：按「项目 → 报销条目 → 凭据清单」管理出差与报销材料，缺什么凭据一眼可见。
+一个运行在本机的个人发票报销管理桌面应用：按「项目 → 报销条目 → 凭据清单」管理出差与报销材料，缺什么凭据一眼可见。
 所有数据（含发票图片、行程单、付款截图）保存在**单个 SQLite 文件**里，复制即备份，适合放进 OneDrive 等同步盘。
 
 ![概览](screenshots/dashboard.png)
@@ -15,59 +15,35 @@
   - 某个必需凭据没有附件且未手动标记齐备时，条目会显示「缺 N」，并出现在概览的**待补凭据**里。
   - 凭据要求可以随时增删；新增一个不存在的名称会自动创建新的凭据类型。
 - **类别模板**：例如「打车」默认要求行程单 + 付款记录 + 发票，「住宿」默认要求发票 + 付款记录（酒店水单默认可选）。新建条目时自动带出，可逐条调整；类别本身支持新增和删除。
-- **数据目录**：前端「设置 → 数据保存位置」可直接改到 OneDrive 等目录，既可手动输入路径，也可点「浏览…」通过系统目录选择对话框挑选；保存写入 `config.json`，重启后生效；可选把当前数据复制到新目录。
-- **便携版**：提供单文件 Windows EXE（内置 Node.js 运行时），双击即用，不需要安装 Node。
+- **数据目录**：前端「设置 → 数据保存位置」可直接改到 OneDrive 等目录，既可手动输入路径，也可点「浏览…」通过系统目录选择对话框挑选；保存写入 `config.json`，重启后生效（设置页提供「重启应用」按钮）；可选把当前数据复制到新目录。
 - **提醒**：概览页集中展示待补凭据、已逾期与 7 天内到期的条目；导航「概览」上的红色数字是待补条目数。
 - **搜索**：关键词同时匹配项目名、项目内容、条目名、商户、备注、发票号和类别；支持按项目、类别、日期区间、凭据状态、报销状态筛选与排序。
-- **导出 CSV**：按当前搜索条件导出报销清单（带 BOM，Excel 直接打开）。
+- **导出 CSV**：按当前搜索条件导出报销清单（带 BOM，Excel 直接打开），通过「另存为」对话框保存。
 - **报销分类汇总**：项目页自动生成「车、船票 / 飞机票 / 保险费退票费 / 市内交通费 / 行李托运费 / 住宿费」分类汇总表（单据数量与申报金额，住宿按天数），可导出 CSV。
 - **餐饮补助（餐标报销）**：全局设置每天餐标（默认 100 元），项目按「餐标报销天数 × 每天餐标」自动计算餐补；天数默认等于出差天数（含首尾），也可在项目里单独修改或填 0 关闭。餐补作为独立一行计入报销汇总和项目总金额。
 - **导出材料 PDF**：项目页一键把该项目所有凭据附件合并成一个 PDF（每个凭据一页），适合直接发给财务或打印。
 - **备份**：手动备份 + 启动时超过 24 小时自动备份；使用 `VACUUM INTO` 生成完整独立副本，保留最近 10 份。
 - **单文件存储**：附件以 BLOB 内嵌，数据目录停止运行后只有一个 `.db` 文件（备份在 `data/backups/`）。
-- **纯本机、无需安装依赖**：服务端只使用 Node.js 内置模块，并内置了 PDF 合并库 pdf-lib（MIT，见 `THIRD_PARTY_NOTICES.md`）；运行和便携版构建都不需要 `npm install`，也不联网。
+- **纯本机桌面应用**：基于 [Tauri 2](https://v2.tauri.app) 构建，自带全部运行时，**不需要 Node.js，不联网，不监听任何网络端口**。
 
 ## 快速开始
 
-1. Windows：双击 **`启动发票报销管家.cmd`**（需要 Node.js，见下一节）。
-   不想装 Node 就双击 **`dist\发票报销管家-便携版.exe`**（内置运行时）。
-   Linux / macOS：在程序目录执行 `./start.sh`（见下文「Linux / macOS」）。
-2. 浏览器会自动打开 `http://127.0.0.1:8737`（没有自动打开就手动访问该地址）。
-3. 新建项目 → 新增条目 → 按凭据清单上传材料。
-4. 停止：在启动窗口按 `Ctrl+C`，或关闭启动窗口。
+1. 安装并启动（见下一节「安装与运行」）。
+2. 新建项目 → 新增条目 → 按凭据清单上传材料。
+3. 退出：关闭窗口即可，每次操作后数据都已写入数据库文件。
 
-首次启动会在 `data/` 下创建 `invoice-manager.db`。
+首次启动会自动创建数据文件；默认位置见「数据位置与同步」。
 
-### 需要 Node.js
+### 安装与运行
 
-程序需要一个 Node.js 运行时（要求 **22.13 或更高**，因为用到内置的 `node:sqlite`）。启动脚本按以下顺序查找：
+- **Linux**：`cargo tauri build` 的产物在 `src-tauri/target/release/bundle/` 下（deb 与 AppImage 都在 Linux Mint 22 上构建并实际启动验证过）：
+  - `deb/invoice-manager_<版本>_amd64.deb`：用系统包管理器安装，依赖 `libwebkit2gtk-4.1`。
+  - `appimage/invoice-manager_<版本>_amd64.AppImage`（约 80 MB）：自带 GTK / WebKit 运行库，`chmod +x` 后直接运行，不依赖系统里的 WebKitGTK。
+  - 也可直接使用不带 bundle 的可执行文件 `src-tauri/target/release/invoice-manager`（便携运行，约 9 MB）。
+- **Windows**：NSIS 安装包（或 `cargo tauri build --no-bundle` 得到的单个 `invoice-manager.exe`）。系统需要 WebView2 运行时（Windows 11 自带；Windows 10 上安装包会自动安装）。**尚未构建验证**。
+- **macOS**：未构建、未验证。
 
-1. 环境变量 `INVOICE_NODE` 指定的 `node.exe`；
-2. `PATH` 中的 `node`；
-3. `C:\Program Files\nodejs\node.exe`、`%LOCALAPPDATA%\Programs\nodejs\node.exe`、nvm 目录；
-4. 本机 DeepSeek Harness 自带的运行时
-   `%USERPROFILE%\.dsh\dsh-runtimes\*\dependencies\node\bin\node.exe`。
-
-都找不到时，会提示安装 Node.js（[nodejs.org](https://nodejs.org)），或设置 `INVOICE_NODE` 指向已有的 `node.exe`。
-
-### Linux / macOS
-
-```bash
-chmod +x start.sh   # 首次使用，赋予执行权限
-./start.sh
-```
-
-`start.sh` 与 `start.ps1` 行为一致：查找 Node、检查版本（≥ 22.13）、启动 `server.mjs`；启动失败时若在终端中运行会等待回车。按 `Ctrl+C` 停止（会优雅关闭数据库），也可以 `kill` 启动脚本的进程，脚本会把信号转发给服务。
-
-Node 查找顺序：`INVOICE_NODE` → `PATH` 中的 `node` → `/usr/local/bin`、`/usr/bin`、`/snap/bin`、Homebrew、`~/.local/bin`、Volta → nvm（`~/.nvm/versions/node/*`）→ fnm → DeepSeek Harness 自带运行时（`~/.dsh/dsh-runtimes/*`）。
-
-可用环境变量临时覆盖配置：
-
-```bash
-INVOICE_NO_OPEN=1 ./start.sh            # 不自动打开浏览器
-INVOICE_PORT=9000 ./start.sh            # 换端口
-INVOICE_DATA_DIR=~/发票数据 ./start.sh   # 换数据目录
-```
+Windows 与 macOS 包尚未构建验证。
 
 ## 使用说明
 
@@ -120,7 +96,7 @@ INVOICE_DATA_DIR=~/发票数据 ./start.sh   # 换数据目录
 
 ### 导出项目材料 PDF
 
-项目页右上角的「导出全部材料 PDF」会把该项目所有附件合并成一个 PDF 并直接下载：
+项目页右上角的「导出全部材料 PDF」会把该项目所有附件合并成一个 PDF，通过「另存为」对话框保存：
 
 - 每个附件一页；PDF 格式的附件按原页数逐页保留（原始纸张大小不变）。
 - 顺序为：项目附件（审批单、汇总单等）→ 条目按发生日期 → 凭据要求顺序 → 其他附件。
@@ -138,7 +114,7 @@ INVOICE_DATA_DIR=~/发票数据 ./start.sh   # 换数据目录
 
 ![设置](screenshots/settings.png)
 
-- **数据保存位置**：查看当前运行数据文件/配置文件，填写新的数据目录，或点「浏览…」调出本机系统的目录选择对话框（Windows 用系统文件夹对话框，macOS 用 Finder 对话框，Linux 需要 zenity/kdialog/yad 之一和图形桌面；没有图形环境时仍可手动输入）。可选择「同时把当前数据复制到新目录」（目标已有 `invoice-manager.db` 时不覆盖），保存写入 `config.json`，重启后生效。若目录不可写会在保存时提示。
+- **数据保存位置**：查看当前运行数据文件/配置文件，填写新的数据目录，或点「浏览…」调出系统的目录选择对话框（Windows、macOS、Linux 均可用）。可选择「同时把当前数据复制到新目录」（目标已有 `invoice-manager.db` 时不覆盖），保存写入 `config.json`，重启后生效（可点「重启应用」）。若目录不可写会在保存时提示。
 - **凭据类型**：新增、重命名、删除。被条目要求或类别模板引用时不能删除（表格里会显示使用次数）。
 - **报销分类**：新增、重命名、删除、切换统计方式（按单据数量 / 按天数）。用于项目页的「报销汇总」表；删除分类后相关条目变为「未分类」。
 - **餐饮补助**：设置全局每天餐标（默认 100 元/天），保存后所有项目的餐补金额立即更新。项目餐标报销天数在新建/编辑项目时调整，默认跟随出差天数。
@@ -150,33 +126,44 @@ INVOICE_DATA_DIR=~/发票数据 ./start.sh   # 换数据目录
 
 ## 数据位置与同步
 
-默认数据文件：`<程序目录>\data\invoice-manager.db`；便携版默认在 EXE 所在目录的 `data\` 下。
+数据文件名固定为 `invoice-manager.db`，所在目录由「配置文件 `config.json` 里的 `dataDir`」决定。没有配置 `dataDir` 时：便携模式用程序旁边的 `data/`，安装版用系统数据目录（见下文）。
+
+### 配置文件在哪
+
+按下面的顺序确定（优先级从高到低）：
+
+1. 环境变量 `INVOICE_CONFIG` 指定的文件；
+2. 环境变量 `INVOICE_HOME` 目录下的 `config.json`；
+3. **便携模式**：程序所在目录可写时，用该目录下的 `config.json`（数据默认放在旁边的 `data/`）——直接运行可执行文件、放在 U 盘或个人目录时就是这种情况；
+4. **安装版**：程序所在目录不可写时（例如装在 `/usr/bin`、`C:\Program Files`），配置文件用系统配置目录：Linux 为 `~/.config/com.reticence.invoicemanager/config.json`，Windows 为 `%APPDATA%\com.reticence.invoicemanager\config.json`；这时若没有配置 `dataDir`，数据放在系统数据目录下的 `data` 子目录：Linux 为 `~/.local/share/com.reticence.invoicemanager/data/`，Windows 为 `%LOCALAPPDATA%\com.reticence.invoicemanager\data\`。
+
+配置文件里写的相对路径，都相对于上面确定的“基准目录”（便携模式即程序目录，安装版即配置文件所在目录）。
+
+设置页的「数据保存位置」会显示当前实际使用的配置文件和数据文件路径。
 
 ### 在前端修改（推荐）
 
 1. 打开「设置 → 数据保存位置」；
-2. 填写新目录，例如 `D:\OneDrive\发票报销`，或相对程序目录的 `data`；
+2. 填写新目录，例如 `D:\OneDrive\发票报销`，或相对配置文件所在目录的 `data`；
 3. 勾选「同时把当前数据复制到新目录」（默认勾选）；
 4. 点「保存目录」，程序会校验目录可写并写入 `config.json`；
-5. **重启程序**后生效；保存后页面会显示“当前运行目录”和“已保存、重启后生效”的提示。
+5. **重启应用**后生效（可点旁边的「重启应用」）；保存后页面会显示“当前运行目录”和“已保存、重启后生效”的提示。
 
 如果设置了环境变量 `INVOICE_DATA_DIR`，它的优先级高于 `config.json`，前端的修改在重启后仍会被覆盖；页面上会给出提示。
 
 ### 手动修改
 
-也可以在程序目录新建 `config.json`（可复制 `config.example.json` 修改）：
+也可以在配置文件所在目录新建 `config.json`（可复制 `config.example.json` 修改）：
 
 ```json
 {
   "dataDir": "D:\\OneDrive\\发票报销",
-  "port": 8737,
-  "openBrowser": true,
   "autoBackup": true,
   "maxUploadMB": 50
 }
 ```
 
-也可以临时用环境变量覆盖：`INVOICE_DATA_DIR`、`INVOICE_PORT`、`INVOICE_MAX_UPLOAD_MB`、`INVOICE_NO_OPEN=1`（不自动开浏览器）、`INVOICE_AUTO_BACKUP=0`。
+也可以临时用环境变量覆盖：`INVOICE_DATA_DIR`、`INVOICE_MAX_UPLOAD_MB`、`INVOICE_NO_OPEN` 已不再需要（没有浏览器可打开）、`INVOICE_AUTO_BACKUP=0`。
 
 同步注意事项：
 
@@ -185,136 +172,156 @@ INVOICE_DATA_DIR=~/发票数据 ./start.sh   # 换数据目录
 - 不要在两台机器上同时编辑同一份数据；同步盘出现冲突副本时，以其中一份为准，恢复前先备份。
 - 新目录里的 `backups/` 可以排除同步，它只是保险副本。
 
-## 便携版（Windows EXE）
-
-已构建：`dist\发票报销管家-便携版.exe`（约 33 MB，单文件，内置 Node.js 运行时；详见 `dist\便携版说明.txt`）。
-
-- 双击运行；首次启动会把运行环境解压到 `%LOCALAPPDATA%\InvoiceManager\app-<hash>`，需要几秒钟，之后启动直接复用。
-- 数据与 `config.json` 默认在 **EXE 所在目录**；若该目录不可写（例如 Program Files），自动改用 `%LOCALAPPDATA%\InvoiceManager\home`。
-- 停止：在控制台窗口按 `Ctrl+C`，或直接关闭控制台窗口。
-- 程序未签名，Windows SmartScreen 可能提示，选择「仍要运行」即可；请只从可信位置获取。
-- 删除 `%LOCALAPPDATA%\InvoiceManager` 下的运行环境不会影响数据，下次启动会自动重新解压。
-
-重新构建（需要本机有 Node.js 22.13+；脚本会自动复用内置运行时）：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts\build-portable.ps1
-```
-
-构建脚本会把 `server.mjs`、`src/`、`web/` 和 `node.exe` 压缩后嵌入 EXE，并生成 `dist\便携版说明.txt`。Node.js 以 MIT 许可随包分发，许可证见 `THIRD_PARTY_NOTICES.md`。
-
-AppImage 是 Linux 格式，本次在 Windows 环境未构建；前后端本身是跨平台源码，在 Linux 上可直接 `./start.sh` 从源码运行，也可用同样的“内置 Node 运行时 + 启动器”方式打包，或改用 SEA/AppImage 工具链。
-
 ## 配置项
 
 | 配置 | 默认值 | 说明 |
 | --- | --- | --- |
-| `dataDir` | `data` | 数据目录（绝对路径或相对程序目录） |
-| `port` | `8737` | 本地端口；被占用时程序会提示 |
-| `openBrowser` | `true` | 启动后自动打开浏览器 |
+| `dataDir` | `data` | 数据目录（绝对路径，或相对配置文件所在目录） |
 | `autoBackup` | `true` | 启动时按 24 小时间隔自动备份 |
 | `maxUploadMB` | `50` | 单个附件大小上限 |
 
-端口被已有实例占用时，程序会尝试打开已有实例的页面并退出；被其他程序占用时提示修改端口。
-
-便携版启动器会把环境变量 `INVOICE_HOME` 设置为 EXE 所在目录（不可写时用 `%LOCALAPPDATA%\InvoiceManager\home`），作为 `config.json` 和相对 `dataDir` 的基准目录。源码运行时该基准默认为程序目录。
+旧版（1.x）配置文件里的 `port`、`openBrowser`、`host` 已不再使用：读取时忽略，保存时会原样保留，删不删都可以。
 
 ## 安全与隐私
 
-- 服务只监听 `127.0.0.1`，并校验 `Host`/`Origin`，不接受局域网或外网访问。
-- 没有账号体系，适合个人本机使用；不要把端口暴露到公网。
-- 预览附件时只允许图片/PDF 内联显示，其他类型强制下载，附件响应带 `nosniff`。
+- 应用**不监听任何网络端口**，前端与后端只通过应用内部的进程通道通信，局域网和外网都无法访问数据。
+- 没有账号体系，适合个人本机使用。
+- 预览附件时只允许图片/PDF 内联显示，其他类型提示保存后查看。
 - 数据文件本身没有加密；如需加密请配合 BitLocker / 加密同步盘等系统方案。
+- 同一个数据文件同一时间只允许一个程序实例打开：重复启动时会聚焦已运行的窗口，而不是再开一个进程。
 
 ## 测试
 
-在程序目录执行（使用 Node 22.13+）：
+在程序目录执行（需要先装好「开发说明」里的前置条件）：
 
 ```bash
-node --test tests/
+cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
-如果运行环境无法让测试进程启动子进程（例如受限沙箱），可以用单进程模式并显式列出测试文件：
+测试分三类：
 
-```bash
-node --test-isolation=none --test tests/db.test.mjs tests/api.test.mjs
-```
+- **单元测试**：校验、金额大写、日期、配置、备份与数据库迁移等。
+- **数据层与路由层测试**：项目/条目/凭据/附件、搜索、概览、报销汇总、设置、路由与导出。
+- **与旧版对拍**：`src-tauri/tests/fixtures/parity_api.json` 是改造时用旧的 Node.js 版程序（1.5.0，git 提交 `95cdc88`）通过真实接口录制的 151 步请求与响应（含大量非法输入）；测试在当前实现上重放同一套请求，逐项比对状态码和返回内容，保证两个版本读写同一个数据文件时表现一致。
 
-当前 32 项测试覆盖：内置数据与类别模板、项目/条目校验、凭据齐备判定、手工标记、附件级联、中文与通配符搜索、筛选合计、概览统计、凭据类型引用保护、类别新增/删除（条目转为未分类）、项目批量提交/报销、数据目录保存（config.json 原子写入/复制数据）、系统目录选择接口、备份可独立打开、无 `-wal/-shm` 旁路文件，HTTP 接口的增删改查、上传下载、413/404/405、Host/Origin 防护和路径穿越防护，项目 PDF 导出（顺序、合并页数、跳过不支持格式、错误提示、EXIF 方向），以及报销分类（v1→v2 迁移、自动归类、一键归类、汇总统计、CSV 导出、分类管理）。
+## 从 1.x（Node.js 版）升级
+
+- **数据文件不用迁移**：数据库结构（`user_version = 3`）与旧版完全相同，新旧程序可以交替打开同一个文件（不要同时打开）。
+- **配置文件**：新版按「数据位置与同步」里的规则查找 `config.json`。旧版把配置放在程序目录；如果那个目录可写，新版会直接沿用；否则需要在「设置 → 数据保存位置」里重新指定数据目录（填 OneDrive 里的那个目录并保存，重启后生效）。
+- **旧版程序**：已从仓库移除，需要的话可以从 git 历史里找回（提交 `95cdc88` 及之前）。`dist/` 里如果还有旧的便携版 exe，它只是回滚备份，已停止维护。
 
 ## 目录结构
 
 ```
 invoice-manager/
-├─ 启动发票报销管家.cmd     # 双击启动（转调 start.ps1）
-├─ start.ps1                # 查找 Node、检查版本、启动服务（Windows）
-├─ start.sh                 # 同上（Linux / macOS）
-├─ server.mjs               # 服务入口：加载配置、打开数据库、启动 HTTP
-├─ config.example.json      # 配置示例（复制为 config.json 生效）
-├─ THIRD_PARTY_NOTICES.md   # 内置 Node.js / pdf-lib 的许可说明
-├─ src/
-│  ├─ config.mjs            # 配置与环境变量、config.json 读写
-│  ├─ db.mjs                # 建表、种子数据、备份
-│  ├─ repo.mjs              # 项目/条目/凭据/附件/搜索/统计
-│  ├─ api.mjs               # REST 路由（含数据目录设置）
-│  ├─ http.mjs              # HTTP 服务、静态资源、本机访问校验
-│  ├─ body.mjs              # JSON/二进制请求体与响应
-│  ├─ csv.mjs               # CSV 导出
-│  ├─ pdf-export.mjs        # 项目材料合并 PDF（图片排版、EXIF 方向、PDF 合并）
-│  ├─ jpeg.mjs              # 读取 JPEG 的 EXIF 方向
-│  ├─ directory-picker.mjs  # 调起 Windows/macOS/Linux 系统目录选择对话框
-│  ├─ vendor/               # 内置 pdf-lib（MIT）及其许可说明
-│  ├─ validate.mjs          # 日期/金额/文件名等校验
-│  └─ errors.mjs            # 业务错误
+├─ config.example.json      # 配置示例
+├─ THIRD_PARTY_NOTICES.md   # 第三方组件的许可说明
+├─ src-tauri/               # Tauri 应用（Rust 后端 + 打包配置）
+│  ├─ Cargo.toml            #   依赖与构建配置
+│  ├─ tauri.conf.json       #   窗口、安全策略、安装包
+│  ├─ capabilities/         #   前端可用的权限（最小化）
+│  ├─ icons/                #   应用图标
+│  ├─ src/
+│  │  ├─ lib.rs             #   入口：加载配置 → 打开数据库 → 自动备份 → 显示窗口
+│  │  ├─ main.rs            #   可执行程序入口
+│  │  ├─ commands.rs        #   前端调用的命令（请求、上传、预览、导出、重启）
+│  │  ├─ router.rs          #   路由层：与旧版 REST 接口一一对应
+│  │  ├─ host.rs            #   宿主能力接口（目录选择 / 另存为 / 打开目录）
+│  │  ├─ config.rs          #   配置与环境变量、config.json 读写
+│  │  ├─ db.rs              #   建表、种子数据、备份
+│  │  ├─ repo/              #   项目/条目/凭据/附件/搜索/统计的数据访问
+│  │  ├─ pdf_export.rs      #   项目材料合并 PDF（图片排版、EXIF 方向、PDF 合并）
+│  │  ├─ jpeg.rs            #   读取 JPEG 的 EXIF 方向
+│  │  ├─ csv.rs             #   CSV 导出
+│  │  ├─ chinese_amount.rs  #   人民币大写
+│  │  ├─ validate.rs        #   日期/金额/文件名等校验
+│  │  ├─ jscompat.rs        #   与旧版 JS 行为对齐的小工具
+│  │  ├─ material.rs        #   附件内容（供 PDF 导出）
+│  │  ├─ error.rs           #   业务错误
+│  │  └─ bin/seed_demo.rs   #   生成演示数据（开发工具，需 --features seed-demo，不随安装包分发）
+│  └─ tests/                #   测试与对拍基准
 ├─ web/                     # 无构建前端（ES modules）
 │  ├─ index.html
 │  └─ assets/
 │     ├─ style.css
 │     └─ js/                # api/ui/state、views、附件预览
-├─ scripts/
-│  ├─ seed-demo.mjs         # 生成演示数据（独立目录，安全）
-│  ├─ build-portable.ps1    # 构建单文件便携 EXE
-│  └─ portable-launcher.cs  # 便携版启动器（解压运行环境并启动服务）
-├─ dist/
-│  ├─ 发票报销管家-便携版.exe
-│  └─ 便携版说明.txt
-├─ tests/                   # node:test 测试
+├─ .github/workflows/build.yml  # 预留：在 GitHub Actions 上构建 Linux / Windows 包
 ├─ screenshots/             # 界面截图
 └─ data/                    # 运行时生成：invoice-manager.db + backups/
 ```
 
 ## 常见问题
 
-**双击后窗口一闪而过？**
-右键 `启动发票报销管家.cmd` →「以 PowerShell 运行」查看报错；通常是 Node.js 未安装或版本低于 22.13。
+**启动时提示“无法打开数据文件”？**
+对话框里会写明文件路径和原因。常见原因：数据文件正在被另一个程序（或另一台电脑上的旧版）占用、云盘同步到了一半、文件损坏。损坏时请从 `backups/` 目录恢复备份；也可以临时用 `INVOICE_DATA_DIR` 指向别的目录先启动，再排查。
 
-**浏览器没有自动打开？**
-手动访问启动窗口打印的地址（默认 `http://127.0.0.1:8737`）。也可以把 `openBrowser` 设为 `false` 后用收藏夹访问。
+**窗口一闪而过 / 启动没反应？**
+在终端里直接运行可执行文件查看输出；Linux 上需要图形桌面会话。
 
-**提示端口被占用？**
-用 `config.json` 里的 `port` 换一个端口；或先关闭已有实例。
+**Linux 上首次运行 AppImage 弹出 “Desktop Integration” 询问？**
+这是系统里 AppImageLauncher 的常规提示：选“Run once”直接运行，或选“Integrate and run”把它收进应用列表，两者都可以。
+
+**Windows 提示缺少 WebView2？**
+安装“Microsoft Edge WebView2 运行时”后再启动（Windows 11 已内置）。
+
+**Linux 上窗口空白、黑屏或卡死（NVIDIA 显卡较常见）？**
+这是 WebKitGTK 的 DMA 渲染问题，可先设置环境变量再启动：`WEBKIT_DISABLE_DMABUF_RENDERER=1 invoice-manager`。
 
 **数据文件被云盘/杀毒软件锁住？**
-先退出程序（`Ctrl+C`）并暂停同步/扫描，再复制或恢复数据文件。
+先退出程序并暂停同步/扫描，再复制或恢复数据文件。
 
 **想清空数据重新开始？**
-退出程序后删除 `data/invoice-manager.db`（及 `data/backups/` 里的旧备份），下次启动会自动建库。
+退出程序后删除数据目录里的 `invoice-manager.db`（及 `backups/` 里的旧备份），下次启动会自动建库。
 
 **能多人/手机用吗？**
-当前版本面向单机单用户，不支持局域网访问和账号体系；如需扩展，可在 `server.mjs` 中改为监听局域网地址，但务必自行加认证和 HTTPS。
+当前版本面向单机单用户，不支持局域网访问和账号体系。
 
 ## 已知限制
 
 - 只处理人民币；金额精度到分（整数存储）。
 - 提醒是应用内的（待补列表、逾期高亮），没有系统通知或邮件。
 - 不做发票 OCR，不校验发票真伪；发票号仅作文本检索。
-- 单个服务实例对应一个数据文件；同一数据文件不要被多个实例同时写入。
+- 同一个数据文件同一时间只允许一个程序实例打开。
 - 类别可新增和删除；删除类别不会删除条目或附件，只会让相关条目变为「未分类」。
 - 导出 PDF 只能合并 JPG/PNG/PDF；其他格式会跳过并在导出后提示，加密或损坏的 PDF 会中止导出并提示文件名。
+- Windows、macOS 安装包尚未构建验证。
 
 ## 开发说明
 
-- 运行时不需要 `npm install`：服务端使用 Node.js 内置模块，并内置了 pdf-lib（MIT）用于合并 PDF；前端原生 ES modules + hash 路由，无构建步骤。
-- 数据库使用 `journal_mode=DELETE`、`synchronous=FULL`、`foreign_keys=ON`，保证停止运行后只有一个数据文件。
-- 数据结构版本记录在 `PRAGMA user_version`（当前为 3）；升级时会先备份再加字段。v1 → v2 新增报销分类表与条目上的报销分类/天数字段；v2 → v3 新增全局设置表（每天餐标）与项目上的餐标报销天数字段。
-- `scripts/seed-demo.mjs` 会清空并重建一个名字包含 `demo` 的独立目录（默认 `data-demo/`），不会碰正式数据。
+### 前置条件
+
+- Rust 工具链（`rustup`，stable）。
+- Tauri 2 的系统依赖（[官方说明](https://v2.tauri.app/start/prerequisites/)）：
+  - Debian / Ubuntu / Linux Mint：`libwebkit2gtk-4.1-dev libgtk-3-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev patchelf build-essential curl wget file`
+  - Windows：Microsoft C++ Build Tools 与 WebView2
+  - macOS：Xcode Command Line Tools
+- Tauri CLI（构建与开发时需要，运行不需要）：
+
+  ```bash
+  cargo install tauri-cli --version "^2" --locked
+  ```
+
+整个项目不需要 npm / Node.js。
+
+### 开发与构建
+
+```bash
+cargo tauri dev                 # 开发模式：改动前端文件后刷新窗口即可看到
+cargo tauri build               # 发布构建：可执行文件在 src-tauri/target/release/，
+                                # 安装包在 src-tauri/target/release/bundle/{deb,appimage,nsis}/
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo run --manifest-path src-tauri/Cargo.toml --features seed-demo --bin seed-demo -- data-demo   # 生成演示数据（开发用）
+```
+
+- 首次运行 `cargo tauri dev`、以及打包时，Tauri 会从 GitHub 下载 WebKit 的媒体插件（带 SHA-256 校验，下载一次后缓存），打 AppImage 还要另外下载打包工具和运行时，所以需要能访问 GitHub（必要时设置 `https_proxy`）。只编译不打包可用 `cargo tauri build --no-bundle`。
+- 已经编译好、只想重新打包时用 `cargo tauri bundle --bundles deb,appimage`，不会再次编译。
+
+- 前端是无构建的 ES modules + hash 路由，直接编辑 `web/`；通过 `window.__TAURI__.core.invoke` 调用后端命令（`tauri.conf.json` 里开启了 `app.withGlobalTauri`）。
+- 开发模式下，配置文件默认在仓库根目录（`./config.json`、`./data/`），与旧版开发方式一致；发布构建按「配置文件在哪」的规则查找。
+- 数据库使用 `journal_mode=DELETE`、`synchronous=FULL`、`foreign_keys=ON`，保证停止运行后只有一个数据文件。数据结构版本记录在 `PRAGMA user_version`（当前为 3）。
+- 后端不依赖 Tauri 的部分（配置、数据库、数据访问、路由、导出）都可以脱离窗口单独测试；`router.rs` 通过 `host.rs` 的 trait 使用目录选择/另存为等系统能力，测试里用假实现。
+- Tauri 版的运行和构建都不需要 Node.js；`src-tauri/tests/fixtures/parity_api.json` 保留了与旧版对拍的基准。
+
+## 许可
+
+个人项目，未附带开源许可；随包分发的第三方组件及其许可见 `THIRD_PARTY_NOTICES.md`。

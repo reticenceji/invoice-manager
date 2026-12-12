@@ -400,6 +400,8 @@ export default async function render(container, { params, query } = {}) {
     button.textContent = '正在生成 PDF…';
     try {
       const result = await exportProjectPdf(project.id);
+      // 用户在“另存为”对话框里取消时不提示。
+      if (!result) return;
       toast(`已导出 ${result.pageCount} 页 PDF`, 'success');
       if (result.skippedCount > 0) {
         const more = result.skippedCount > result.skipped.length ? ' 等' : '';
@@ -591,7 +593,7 @@ export default async function render(container, { params, query } = {}) {
         button.disabled = true;
         try {
           const filename = await exportReimburseSummary(project.id);
-          toast(`已导出：${filename}`, 'success');
+          if (filename) toast(`已导出：${filename}`, 'success');
         } catch (err) {
           toast(err.message, 'error', 6000);
         } finally {

@@ -9,19 +9,12 @@ config.json
 *.db-wal
 *.db-shm
 
-# ── 依赖 ──────────────────────────────────────────────────────
-node_modules/
-
 # ── 构建产物 ──────────────────────────────────────────────────
-# dist/ 由 scripts/build-portable.ps1 生成（含便携版 exe）。
-# 如需把 exe 一起纳入版本控制：git add -f dist/发票报销管家-便携版.exe
+# dist/ 里是 1.x 旧版的便携程序（已停止维护，仅作回滚备份），不纳入版本控制。
 dist/
 
 # ── 日志与临时文件 ────────────────────────────────────────────
 *.log
-npm-debug.log*
-yarn-error.log*
-pnpm-debug.log*
 tmp/
 *.tmp
 *.temp
@@ -47,3 +40,7 @@ $RECYCLE.BIN/
 .env
 .env.*
 !.env.example
+
+# ── Tauri 桌面应用 ─────────────────────────────────────────────
+src-tauri/target/
+src-tauri/gen/schemas/

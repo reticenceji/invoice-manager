@@ -1,4 +1,4 @@
-import { attachmentDownloadUrl, fetchAttachmentBlob } from './api.js';
+import { fetchAttachmentBlob, saveAttachment } from './api.js';
 import { esc, fmtBytes, openModal, toast } from './ui.js';
 
 export function attachmentChips(attachments, { deletable = true } = {}) {
@@ -32,21 +32,34 @@ export async function previewAttachment(attachment) {
     },
   });
   try {
-    const blob = await fetchAttachmentBlob(attachment.id);
+    const blob = await fetchAttachmentBlob(attachment.id, attachment.mime);
     objectUrl = URL.createObjectURL(blob);
     const body = document.querySelector('#modal-root .modal-body');
     if (!body) return;
     const mime = attachment.mime || '';
-    const download = `<div class="preview-actions"><a class="btn sm" href="${attachmentDownloadUrl(attachment.id)}">下载原文件</a></div>`;
+    // 桌面应用里用系统“另存为”对话框保存原文件。
+    const save = `<div class="preview-actions"><button type="button" class="btn sm" data-save-att>保存原文件</button></div>`;
     if (mime.startsWith('image/') && !mime.includes('svg')) {
       body.innerHTML = `<div class="preview-wrap"><img class="preview-image" src="${objectUrl}" alt="${esc(
         attachment.filename,
-      )}"></div>${download}`;
+      )}"></div>${save}`;
     } else if (mime === 'application/pdf') {
-      body.innerHTML = `<iframe class="preview-pdf" src="${objectUrl}" title="${esc(attachment.filename)}"></iframe>${download}`;
+      body.innerHTML = `<iframe class="preview-pdf" src="${objectUrl}" title="${esc(attachment.filename)}"></iframe>${save}`;
     } else {
-      body.innerHTML = `<p>该文件类型（${esc(mime || '未知')}）不支持在线预览，请下载后查看。</p>${download}`;
+      body.innerHTML = `<p>该文件类型（${esc(mime || '未知')}）不支持在线预览，请保存后查看。</p>${save}`;
     }
+    body.querySelector('[data-save-att]')?.addEventListener('click', async (event) => {
+      const button = event.currentTarget;
+      button.disabled = true;
+      try {
+        const name = await saveAttachment(attachment.id, attachment.filename);
+        if (name) toast(`已保存：${name}`, 'success');
+      } catch (err) {
+        toast(err.message, 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
   } catch (err) {
     const body = document.querySelector('#modal-root .modal-body');
     if (body) body.innerHTML = `<p class="muted">${esc(err.message)}</p>`;

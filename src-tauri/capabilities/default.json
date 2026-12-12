@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "主窗口：只开放核心默认权限。前端只调用应用自己的命令；对话框、打开目录等系统功能都在 Rust 命令内部完成，不把插件能力暴露给页面。",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
