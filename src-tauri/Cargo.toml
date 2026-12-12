@@ -1,6 +1,6 @@
 [package]
 name = "invoice-manager"
-version = "2.0.1"
+version = "2.0.2"
 description = "发票报销管家：按「项目 → 报销条目 → 凭据清单」管理出差与报销材料"
 edition = "2021"
 default-run = "invoice-manager"

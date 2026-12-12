@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 use crate::jscompat::{js_number, js_to_string, js_truthy};
 
-pub const VERSION: &str = "2.0.1";
+pub const VERSION: &str = "2.0.2";
 
 const DEFAULT_DATA_DIR: &str = "data";
 const DEFAULT_MAX_UPLOAD_MB: f64 = 50.0;

@@ -1833,7 +1833,7 @@ dependencies = [
 
 [[package]]
 name = "invoice-manager"
-version = "2.0.1"
+version = "2.0.2"
 dependencies = [
  "chrono",
  "image",
