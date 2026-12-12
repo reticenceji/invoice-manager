@@ -1,6 +1,7 @@
 import { api, relaunchApp } from '../api.js';
 import { refreshBoot, state } from '../state.js';
 import { confirmDialog, esc, fmtBytes, formToObject, openModal, toast } from '../ui.js';
+import { getZoom, zoomIn, zoomOut, zoomReset } from '../zoom.js';
 
 function baseName(file) {
   return String(file ?? '').split(/[\\/]/).pop();
@@ -244,6 +245,20 @@ export default async function render(container) {
 
     <div class="card">
       <div class="card-head">
+        <h2>界面缩放</h2>
+        <span class="muted small">快捷键 Ctrl + = / Ctrl + - / Ctrl + 0</span>
+      </div>
+      <div class="zoom-row">
+        <button class="btn sm" data-zoom-out title="缩小（Ctrl + -）">缩小</button>
+        <span class="zoom-value" data-zoom-value>${Math.round(getZoom() * 100)}%</span>
+        <button class="btn sm" data-zoom-in title="放大（Ctrl + =）">放大</button>
+        <button class="btn sm ghost" data-zoom-reset>重置为 100%</button>
+        <span class="muted small">缩放会重新排版文字而不是把界面拉糊；比例会记住，下次启动沿用。</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h2>凭据类型</h2>
         <button class="btn sm primary" data-add-type>＋ 新增类型</button>
       </div>
@@ -352,6 +367,10 @@ export default async function render(container) {
       }
     });
   });
+
+  container.querySelector('[data-zoom-in]')?.addEventListener('click', () => zoomIn());
+  container.querySelector('[data-zoom-out]')?.addEventListener('click', () => zoomOut());
+  container.querySelector('[data-zoom-reset]')?.addEventListener('click', () => zoomReset());
 
   const dataDirForm = container.querySelector('#dataDirForm');
   dataDirForm?.addEventListener('submit', async (event) => {

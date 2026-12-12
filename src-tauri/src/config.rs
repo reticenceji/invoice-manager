@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 
 use crate::jscompat::{js_number, js_to_string, js_truthy};
 
-pub const VERSION: &str = "2.0.0";
+pub const VERSION: &str = "2.0.1";
 
 const DEFAULT_DATA_DIR: &str = "data";
 const DEFAULT_MAX_UPLOAD_MB: f64 = 50.0;
@@ -110,9 +110,16 @@ pub fn lexical_normalize(path: &Path) -> PathBuf {
     }
 }
 
+/// 等价于 Node 的 `path.isAbsolute`：除了带盘符的路径，Windows 上以 `\` 或 `/` 开头
+/// （有根但没盘符，如 `/data`）的路径也算绝对路径，按当前盘符解析；Rust 的
+/// `Path::is_absolute` 要求必须有盘符，会把这类路径当成相对路径拼到 home 下面。
+fn is_absolute_like(path: &Path) -> bool {
+    path.is_absolute() || path.has_root()
+}
+
 /// `path.resolve(p)`：相对路径相对当前工作目录解析。
 pub fn resolve_path(path: &Path) -> PathBuf {
-    if path.is_absolute() {
+    if is_absolute_like(path) {
         lexical_normalize(path)
     } else {
         let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -123,7 +130,7 @@ pub fn resolve_path(path: &Path) -> PathBuf {
 /// 相对路径相对 `home_dir` 解析，绝对路径保持不变（等价于 api.mjs 的 resolveFromHome）。
 pub fn resolve_from_home(raw: &str, home_dir: &Path) -> PathBuf {
     let path = Path::new(raw);
-    if path.is_absolute() {
+    if is_absolute_like(path) {
         lexical_normalize(path)
     } else {
         lexical_normalize(&home_dir.join(path))

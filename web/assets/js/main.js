@@ -1,5 +1,6 @@
 import { loadBoot, refreshMissingBadge } from './state.js';
 import { errorCard } from './ui.js';
+import { initZoom } from './zoom.js';
 import dashboardView from './views/dashboard.js';
 import projectsView from './views/projects.js';
 import projectView from './views/project.js';
@@ -75,6 +76,7 @@ window.addEventListener('unhandledrejection', (event) => {
 });
 
 async function init() {
+  initZoom();
   try {
     await loadBoot();
   } catch (err) {

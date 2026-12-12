@@ -180,7 +180,9 @@ fn full_project_item_attachment_search_export_flow() {
 
     let dashboard = ctx.handle("GET", "/api/dashboard", None).unwrap();
     assert_eq!(dashboard.body["summary"]["pendingCount"], 1);
-    assert_eq!(dashboard.body["summary"]["pendingAmountCents"], 8850);
+    // 待报销金额 = 条目金额 + 项目的餐饮补助（示例项目 3 天 × 100 元）。
+    assert_eq!(dashboard.body["summary"]["pendingMealCents"], 30000);
+    assert_eq!(dashboard.body["summary"]["pendingAmountCents"], 8850 + 30000);
     assert_eq!(dashboard.body["missingGroups"].as_array().unwrap().len(), 0);
 
     let patched = ctx

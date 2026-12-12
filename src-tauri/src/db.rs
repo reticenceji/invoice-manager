@@ -5,7 +5,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use rusqlite::{params, Connection};
 
@@ -416,7 +416,16 @@ pub fn list_backups(backup_dir: &Path) -> Vec<BackupEntry> {
 
 fn prune_backups(backup_dir: &Path, keep: usize) {
     for stale in list_backups(backup_dir).into_iter().skip(keep) {
-        let _ = fs::remove_file(stale.file);
+        // Windows 上文件被杀毒软件/索引程序短暂占用时删除会失败，重试几次；
+        // 仍然失败就留到下次备份再清（宁可多留一份，也不误删）。
+        for attempt in 0..3 {
+            if fs::remove_file(&stale.file).is_ok() {
+                break;
+            }
+            if attempt < 2 {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
     }
 }
 
@@ -527,6 +536,9 @@ mod tests {
         // 备份可独立打开，且是完整副本。
         let copy = Connection::open(&first.file).unwrap();
         assert_eq!(scalar(&copy, "SELECT COUNT(*) FROM projects"), 1);
+        // Windows 上文件被打开时不能删除；先关掉再生成备份，否则清理旧备份会失败，
+        // 目录里会多留一个文件（只影响测试，应用里不会长期打开备份文件）。
+        drop(copy);
 
         for _ in 0..12 {
             std::thread::sleep(std::time::Duration::from_millis(2));

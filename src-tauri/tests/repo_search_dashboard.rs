@@ -181,7 +181,9 @@ fn dashboard_summary_missing_pending_month_and_overdue() {
 
     let data = repo.dashboard().unwrap();
     assert_eq!(data["summary"]["pendingCount"], 1);
-    assert_eq!(data["summary"]["pendingAmountCents"], 10000);
+    // 待报销金额 = 条目金额 + 该项目的餐饮补助（示例项目 3 天 × 100 元）。
+    assert_eq!(data["summary"]["pendingMealCents"], 30000);
+    assert_eq!(data["summary"]["pendingAmountCents"], 10000 + 30000);
     assert_eq!(data["summary"]["missingItems"], 1);
     assert_eq!(data["missingGroups"].as_array().unwrap().len(), 1);
     assert_eq!(
@@ -286,4 +288,132 @@ fn search_filters_from_pairs_semantics() {
     assert_eq!(filters.to, None);
     assert_eq!(filters.reimburse_status, None);
     assert_eq!(filters.sort, None);
+}
+
+#[test]
+fn dashboard_pending_amount_includes_meal_allowance_following_the_project() {
+    // 2.0.1 起：概览的“待报销金额”计入餐饮补助。餐补没有自己的报销状态，跟着项目走：
+    // 项目里还有“待报销”条目时算，或者是没有任何条目的进行中项目。
+    let t = common::TempDb::default("dashboard-meal-pending");
+    let repo = t.repo();
+    let summary = || repo.dashboard().unwrap()["summary"].clone();
+
+    // 空库：什么都没有。
+    assert_eq!(summary()["pendingAmountCents"], 0);
+
+    // 进行中、没有任何条目的项目：项目列表里它的总金额就是餐补，概览同样算作待报销。
+    repo.create_project(&json!({
+        "name": "只有餐补的培训",
+        "start_date": "2026-04-10",
+        "end_date": "2026-04-11",
+        "content": "两天培训",
+    }))
+    .unwrap();
+    let data = summary();
+    assert_eq!(data["pendingCount"], 0);
+    assert_eq!(data["pendingMealCents"], 20000);
+    assert_eq!(data["pendingAmountCents"], 20000);
+
+    // 已完成且没有条目的项目不算。
+    repo.create_project(&json!({
+        "name": "已完成的空项目",
+        "start_date": "2026-04-01",
+        "content": "没有产生费用",
+        "status": "done",
+    }))
+    .unwrap();
+    assert_eq!(summary()["pendingMealCents"], 20000);
+
+    let make_project = |payload: &Value| repo.create_project(payload).unwrap();
+    let trip = make_project(&json!({ "name": "出差", "start_date": "2026-05-06", "end_date": "2026-05-08", "content": "三天" })); // 餐补 30000
+    let no_meal = make_project(&json!({ "name": "不计餐补", "start_date": "2026-05-06", "end_date": "2026-05-06", "content": "餐标天数填 0", "meal_days": 0 }));
+    let submitted = make_project(&json!({ "name": "已提交的项目", "start_date": "2026-05-20", "end_date": "2026-05-21", "content": "两天" })); // 餐补 20000
+    let archived = make_project(&json!({ "name": "已归档但没报完", "start_date": "2026-05-28", "content": "一天", "status": "archived" })); // 餐补 10000
+
+    let item = |project: &Value, title: &str, amount: &str, status: Option<&str>| {
+        let mut payload = json!({ "title": title, "category_id": "cat_taxi", "expense_date": "2026-05-10", "amount": amount });
+        if let Some(status) = status {
+            payload["reimburse_status"] = json!(status);
+        }
+        repo.create_item(project["id"].as_str().unwrap(), &payload).unwrap()
+    };
+    item(&trip, "打车", "100", None);
+    item(&trip, "已报销的门票", "50", Some("reimbursed"));
+    item(&no_meal, "餐费", "30", None);
+    item(&submitted, "已提交的条目", "80", Some("submitted"));
+    item(&archived, "没报销的条目", "20", None);
+
+    // 待报销条目：出差 100、不计餐补 30、已归档 20（已报销和已提交的不算）。
+    // 待报销餐补：只有餐补的培训 200 + 出差 300 + 已归档 100 = 600；不计餐补与已提交的项目为 0。
+    let data = summary();
+    assert_eq!(data["pendingCount"], 3);
+    assert_eq!(data["pendingMealCents"], 60000);
+    assert_eq!(data["pendingAmountCents"], 15000 + 60000);
+
+    // “出差”全部提交后它的餐补不再算待报销（已报销的条目不受影响，仍是已报销）。
+    repo.bulk_update_item_status(trip["id"].as_str().unwrap(), "submitted").unwrap();
+    let data = summary();
+    assert_eq!(data["pendingCount"], 2);
+    assert_eq!(data["pendingMealCents"], 30000);
+    assert_eq!(data["pendingAmountCents"], 5000 + 30000);
+
+    // 餐标变化会反映到餐补上：改为 150 元/天 → 2 天 300 + 1 天 150。
+    repo.update_meal_rate(&json!(150)).unwrap();
+    assert_eq!(summary()["pendingMealCents"], 45000);
+}
+
+#[test]
+fn meal_cents_in_month_prorates_by_trip_days() {
+    use invoice_manager::repo::dashboard::meal_cents_in_month;
+
+    // 1 月 30 日到 2 月 2 日共 4 天，餐标 100 元/天：每月各 2 天。
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-02"), None, 10000, "2026-02"), 20000);
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-02"), None, 10000, "2026-01"), 20000);
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-02"), None, 10000, "2026-03"), 0);
+    // 不跨月：全额。
+    assert_eq!(meal_cents_in_month("2026-02-10", Some("2026-02-12"), None, 10000, "2026-02"), 30000);
+    // 没有结束日期：只算开始那一天。
+    assert_eq!(meal_cents_in_month("2026-02-10", None, None, 10000, "2026-02"), 10000);
+    assert_eq!(meal_cents_in_month("2026-02-10", None, None, 10000, "2026-01"), 0);
+    // 自定义的餐标天数只改变总额，分摊比例仍按出差天数：
+    // 3 天出差只报 1 天 = 100 元，落在当月 1 天 → 33.33 元；2 天 → 66.67 元（四舍五入到分）。
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-01"), Some(1), 10000, "2026-02"), 3333);
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-01"), Some(1), 10000, "2026-01"), 6667);
+    assert_eq!(meal_cents_in_month("2026-01-29", Some("2026-01-31"), Some(1), 10000, "2026-01"), 10000);
+    // 不计餐补、日期非法：0。
+    assert_eq!(meal_cents_in_month("2026-01-30", Some("2026-02-02"), Some(0), 10000, "2026-02"), 0);
+    assert_eq!(meal_cents_in_month("bad-date", Some("2026-02-02"), None, 10000, "2026-02"), 0);
+}
+
+#[test]
+fn dashboard_month_spent_includes_prorated_meal_allowance() {
+    use chrono::Datelike;
+    use chrono::Duration;
+    use invoice_manager::repo::dashboard::meal_cents_in_month;
+
+    let t = common::TempDb::default("dashboard-month-meal");
+    let repo = t.repo();
+    let today = chrono::Local::now().date_naive();
+    let iso = |day: chrono::NaiveDate| day.format("%Y-%m-%d").to_string();
+    let this_month = local_month_string(None);
+
+    // 出差从昨天到明天（含首尾共 3 天）：餐补里属于本月的部分按落在当月的天数分摊。
+    let start = iso(today - Duration::days(1));
+    let end = iso(today + Duration::days(1));
+    let project = repo
+        .create_project(&json!({ "name": "跨月出差", "start_date": start, "end_date": end, "content": "前后各一天" }))
+        .unwrap();
+    let project_id = project["id"].as_str().unwrap();
+    let expected_meal = meal_cents_in_month(&start, Some(&end), None, 10000, &this_month);
+    assert!(expected_meal > 0 && expected_meal <= 30000);
+
+    let summary = || repo.dashboard().unwrap()["summary"].clone();
+    assert_eq!(summary()["monthMealCents"], expected_meal);
+    assert_eq!(summary()["monthSpentCents"], expected_meal);
+
+    // 本月发生日期的条目金额照常计入；上个月的不计。
+    let first_of_month = today.with_day(1).unwrap();
+    repo.create_item(project_id, &json!({ "title": "本月打车", "category_id": "cat_taxi", "expense_date": iso(today), "amount": "66.60" })).unwrap();
+    repo.create_item(project_id, &json!({ "title": "上月的条目", "category_id": "cat_taxi", "expense_date": iso(first_of_month - Duration::days(1)), "amount": "10" })).unwrap();
+    assert_eq!(summary()["monthSpentCents"], 6660 + expected_meal);
 }

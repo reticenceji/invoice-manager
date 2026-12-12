@@ -9,6 +9,11 @@ import {
   todayLocal,
 } from '../ui.js';
 
+/** 金额里包含的餐饮补助提示；没有餐补时为空串。 */
+function mealHint(mealCents, note = '') {
+  return mealCents > 0 ? `，含餐饮补助 ${fmtMoney(mealCents)}${note}` : '';
+}
+
 export default async function render(container) {
   const data = await api.get('/api/dashboard');
   refreshMissingBadge();
@@ -33,7 +38,9 @@ export default async function render(container) {
       <div class="stat">
         <div class="label">待报销金额</div>
         <div class="value">${fmtMoney(summary.pendingAmountCents)}</div>
-        <div class="hint">${summary.pendingCount} 个条目待报销</div>
+        <div class="hint">
+          ${summary.pendingCount} 个条目待报销${mealHint(summary.pendingMealCents)}
+        </div>
       </div>
       <div class="stat">
         <div class="label">待补凭据</div>
@@ -48,7 +55,9 @@ export default async function render(container) {
       <div class="stat">
         <div class="label">本月支出</div>
         <div class="value">${fmtMoney(summary.monthSpentCents)}</div>
-        <div class="hint">${esc(summary.month)} 发生日期合计</div>
+        <div class="hint">
+          ${esc(summary.month)} 发生日期合计${mealHint(summary.monthMealCents, '（按出差天数分摊）')}
+        </div>
       </div>
     </div>
 

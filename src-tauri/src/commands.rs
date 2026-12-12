@@ -204,3 +204,13 @@ pub async fn export_project_pdf(
 pub async fn relaunch(app: AppHandle) {
     app.restart()
 }
+
+/// 设置页面缩放（Ctrl + = / - / 0）。1.0 为 100%，WebView 会按新比例重新排版文字，
+/// 所以放大后文字依然清晰（设置项保存在前端的 localStorage 里）。
+#[tauri::command]
+pub async fn set_zoom(window: tauri::WebviewWindow, level: f64) -> AppResult<()> {
+    let level = level.clamp(0.5, 3.0);
+    window
+        .set_zoom(level)
+        .map_err(|err| AppError::new(format!("设置缩放失败：{err}"), 500, "zoom_failed"))
+}

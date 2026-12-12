@@ -3,6 +3,9 @@
 //! 每个测试用例用独立的临时目录，结束时关闭数据库并删除目录。
 #![allow(dead_code)]
 
+/// 概览汇总里相对 1.x 有意改动的字段（见 tests/parity_api.rs）。
+pub mod dashboard_delta;
+
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 

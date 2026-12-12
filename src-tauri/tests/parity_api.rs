@@ -12,6 +12,9 @@
 //! - 临时目录记为 `<tmp>`，备份文件名记为 `<backup:标签>`；
 //! - 与 SQLite 版本有关的文件大小（`dbSizeBytes`、备份条目的 `sizeBytes`）记为 `<size>`。
 //!
+//! 有一处有意偏离基准：2.0.1 起“概览”的待报销金额、本月支出计入了餐饮补助，
+//! 对拍时跳过这几个汇总字段（见 `common::dashboard_delta`），其余字段仍须一致。
+//!
 //! Node 版经过 HTTP 较慢，相邻创建的记录时间戳不会落在同一毫秒；重放时每步前稍作停顿，
 //! 保证依赖 `created_at` 的排序结果一致。
 
@@ -335,6 +338,25 @@ fn first_diff(path: &str, expected: &Value, actual: &Value) -> String {
     }
 }
 
+/// 比较一步的 JSON 结果。“概览”是有意改动过的接口（2.0.1 起计入餐饮补助），
+/// 比较前去掉变动的汇总字段，见 `common::dashboard_delta`。
+fn compare_step(
+    name: &str,
+    path: &str,
+    index: usize,
+    expected_status: u16,
+    status: u16,
+    expected: &Value,
+    mut actual: Value,
+) -> Option<String> {
+    let mut expected = expected.clone();
+    if path == "/api/dashboard" {
+        common::dashboard_delta::without_changed_dashboard_fields(&mut expected);
+        common::dashboard_delta::without_changed_dashboard_fields(&mut actual);
+    }
+    compare_json(name, index, expected_status, status, &expected, &actual)
+}
+
 fn compare_json(name: &str, index: usize, expected_status: u16, status: u16, expected: &Value, actual: &Value) -> Option<String> {
     if status == expected_status && expected == actual {
         return None;
@@ -428,12 +450,12 @@ fn rust_api_matches_the_node_recording() {
                 match result {
                     Ok((status, value)) => {
                         let actual = normalizer.response(&value);
-                        compare_json(name, index, expected_status, status, &step["json"], &actual)
+                        compare_step(name, &path, index, expected_status, status, &step["json"], actual)
                     }
                     Err(err) => {
                         let (status, value) = error_response(err);
                         let actual = normalizer.response(&value);
-                        compare_json(name, index, expected_status, status, &step["json"], &actual)
+                        compare_step(name, &path, index, expected_status, status, &step["json"], actual)
                     }
                 }
             }

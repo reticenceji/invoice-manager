@@ -28,7 +28,8 @@ body {
 }
 
 body {
-  font-family: "Segoe UI", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC", sans-serif;
+  font-family: "Segoe UI", system-ui, -apple-system, "Microsoft YaHei", "PingFang SC",
+    "Noto Sans CJK SC", "Source Han Sans SC", sans-serif;
   background: var(--bg);
   color: var(--text);
   font-size: 14px;
@@ -49,7 +50,7 @@ h2,
 h3,
 h4 {
   margin: 0;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 /* ---------------------------------------------------------------- 顶部导航 */
@@ -126,7 +127,7 @@ h4 {
   padding: 7px 13px;
   border-radius: 9px;
   color: var(--muted);
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .tabs a:hover {
@@ -213,7 +214,7 @@ h4 {
   background: #fff;
   color: var(--text);
   font: inherit;
-  font-weight: 550;
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, border-color 0.15s, box-shadow 0.15s, transform 0.05s;
@@ -510,7 +511,7 @@ tbody tr.expand-row > td {
   border-radius: 8px;
   color: var(--muted);
   font-size: 13px;
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .pill:hover {
@@ -784,7 +785,7 @@ textarea {
 }
 
 .alert strong {
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .missing-chips {
@@ -962,7 +963,7 @@ textarea {
 }
 
 .req-pick .pick-name {
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .req-pick .pick-required {
@@ -1097,7 +1098,7 @@ textarea {
 
 .missing-group-head a {
   color: var(--text);
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .missing-list {
@@ -1120,7 +1121,7 @@ textarea {
 }
 
 .missing-item {
-  font-weight: 550;
+  font-weight: 600;
 }
 
 .alert-list {
@@ -1251,4 +1252,19 @@ textarea {
   border: 0 !important;
   opacity: 0;
   pointer-events: none;
+}
+
+/* ---------------------------------------------------------------- 界面缩放 */
+.zoom-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.zoom-value {
+  min-width: 52px;
+  text-align: center;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }

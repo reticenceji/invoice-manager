@@ -260,12 +260,27 @@ pub fn opt_text_param(value: Option<&str>) -> rusqlite::types::Value {
 /* ── 映射 ────────────────────────────────────────────────────────────── */
 
 /// 对应 `mapProject(row, mealRateCents)`。
+/// 项目的餐饮补助：(单独设置的餐标报销天数, 采用的天数, 餐补金额)。
+/// 未单独设置时，餐标报销天数默认跟随出差天数（含首尾）；显式设为 0 表示不计餐补。
+pub fn meal_allowance(
+    start_date: &str,
+    end_date: Option<&str>,
+    custom_meal_days: Option<i64>,
+    meal_rate_cents: i64,
+) -> (Option<i64>, i64, i64) {
+    let days = custom_meal_days.unwrap_or_else(|| trip_days(start_date, end_date));
+    (custom_meal_days, days, days * meal_rate_cents)
+}
+
+/// 对应 `mapProject(row, mealRateCents)`。
 pub fn map_project(row: &Row, meal_rate_cents: i64) -> Value {
     let trip = trip_days(text(row, "start_date"), opt_text(row, "end_date").as_deref());
-    let custom_meal_days = opt_int(row, "meal_days");
-    // 未单独设置时，餐标报销天数默认跟随出差天数（含首尾）；显式设为 0 表示不计餐补。
-    let meal_days = custom_meal_days.unwrap_or(trip);
-    let meal_cents = meal_days * meal_rate_cents;
+    let (custom_meal_days, meal_days, meal_cents) = meal_allowance(
+        text(row, "start_date"),
+        opt_text(row, "end_date").as_deref(),
+        opt_int(row, "meal_days"),
+        meal_rate_cents,
+    );
     let items_total_cents = int(row, "items_total_cents");
     json!({
         "id": text(row, "id"),

@@ -53,6 +53,7 @@ pub fn run() {
             commands::export_reimburse_summary_csv,
             commands::export_project_pdf,
             commands::relaunch,
+            commands::set_zoom,
         ])
         .setup(|app| {
             let handle = app.handle().clone();
