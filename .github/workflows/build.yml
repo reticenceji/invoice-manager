@@ -5,7 +5,10 @@
 #       推送到 GitHub 之前这个工作流不会运行，Windows 产物也尚未经过实机验收。
 #
 # 项目不依赖 npm：没有 package.json，直接用 Rust 工具链构建（`cargo tauri build`）。
-# 版本发布（tag 触发）时把产物作为附件挂到 Release，需要时可改成正式发布流程。
+#
+# 版本发布：推 v* tag 时，tauri-action 用该 tag 创建/更新一个草稿 Release 并上传产物
+# （releaseDraft: true）。草稿确认没问题后，到 GitHub Releases 页面手动点发布。
+# 手动触发（workflow_dispatch）只构建、上传工作流产物，不会创建 Release。
 
 name: Build
 
@@ -14,6 +17,10 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+
+# 创建 Release 需要写 contents 的权限；新仓库默认的 GITHUB_TOKEN 是只读的。
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -48,11 +55,17 @@ jobs:
       - name: 单元测试与对拍测试
         run: cargo test --manifest-path src-tauri/Cargo.toml
 
+      # 手动触发时 github.ref 是分支，tagName 留空 → 只构建、不上传 Release；
+      # 推 v* tag 时才用该 tag 创建/更新草稿 Release。
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           projectPath: src-tauri
+          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+          releaseName: 'v__VERSION__'
+          releaseDraft: true
+          prerelease: false
 
       - name: 上传构建产物
         uses: actions/upload-artifact@v4
