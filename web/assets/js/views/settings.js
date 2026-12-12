@@ -245,6 +245,18 @@ export default async function render(container) {
 
     <div class="card">
       <div class="card-head">
+        <h2>外观</h2>
+        <span class="muted small">深色模式会同时应用到弹窗、表格、表单和提示</span>
+      </div>
+      <div class="pill-group" aria-label="外观模式">
+        <button type="button" class="pill" data-theme-option="system">跟随系统</button>
+        <button type="button" class="pill" data-theme-option="light">浅色</button>
+        <button type="button" class="pill" data-theme-option="dark">深色</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
         <h2>界面缩放</h2>
         <span class="muted small">快捷键 Ctrl + = / Ctrl + - / Ctrl + 0</span>
       </div>

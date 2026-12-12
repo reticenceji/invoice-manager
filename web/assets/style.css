@@ -1,20 +1,125 @@
 :root {
+  color-scheme: light;
+
   --bg: #f3f5f9;
   --panel: #ffffff;
+  --panel-2: #f8fafc;
+  --panel-3: #f1f5f9;
+  --input-bg: #ffffff;
+  --hover: #f4f6fb;
+  --row-hover: #fafbff;
+
   --border: #e4e8f0;
+  --border-soft: #eef1f6;
+  --divider: #edf0f5;
+
   --text: #1f2937;
+  --text-2: #374151;
   --muted: #6b7280;
+  --badge-text: #475569;
+  --badge-gray-text: #64748b;
+
+  --link: #2563eb;
   --primary: #2563eb;
+  --primary-hover: #1d4ed8;
   --primary-strong: #1d4ed8;
   --primary-soft: #eff4ff;
+
   --green: #15803d;
   --green-soft: #ecfdf3;
+  --green-line: #16a34a;
+  --green-border: #bbf7d0;
+  --green-text: #166534;
+
   --red: #dc2626;
   --red-soft: #fef2f2;
+  --red-border: #fecaca;
+  --red-text: #991b1b;
+  --red-solid: #dc2626;
+  --red-strong: #b91c1c;
+
   --amber: #b45309;
   --amber-soft: #fffbeb;
+  --amber-border: #fde68a;
+  --amber-text: #92400e;
+
+  --neutral-line: #cbd5e1;
+  --chip-hover: #e2e8f0;
+  --focus-ring: rgba(37, 99, 235, 0.14);
+
+  --topbar-bg: rgba(255, 255, 255, 0.92);
+  --overlay: rgba(15, 23, 42, 0.45);
+  --toast-bg: #111827;
+  --toast-text: #ffffff;
+  --toast-success: #14532d;
+  --toast-error: #7f1d1d;
+
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 10px 30px rgba(15, 23, 42, 0.06);
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.08);
+  --shadow-lg: 0 24px 70px rgba(15, 23, 42, 0.28);
+}
+
+/* 深色模式只覆盖颜色变量，组件规则不用重复写；切换由 js/theme.js 设置 <html data-theme>。 */
+html[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg: #0f141b;
+  --panel: #161d27;
+  --panel-2: #1c2431;
+  --panel-3: #222c3a;
+  --input-bg: #121925;
+  --hover: #1e2836;
+  --row-hover: #1a2230;
+
+  --border: #2a3444;
+  --border-soft: #222b39;
+  --divider: #2a3444;
+
+  --text: #e7ebf2;
+  --text-2: #c4ccd9;
+  --muted: #96a1b3;
+  --badge-text: #cbd5e1;
+  --badge-gray-text: #a9b4c4;
+
+  --link: #6ea0ff;
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-strong: #8ab4ff;
+  --primary-soft: rgba(37, 99, 235, 0.22);
+
+  --green: #4ade80;
+  --green-soft: rgba(74, 222, 128, 0.14);
+  --green-line: #22c55e;
+  --green-border: rgba(74, 222, 128, 0.35);
+  --green-text: #86efac;
+
+  --red: #f87171;
+  --red-soft: rgba(248, 113, 113, 0.14);
+  --red-border: rgba(248, 113, 113, 0.35);
+  --red-text: #fca5a5;
+  --red-solid: #dc2626;
+  --red-strong: #b91c1c;
+
+  --amber: #fbbf24;
+  --amber-soft: rgba(251, 191, 36, 0.13);
+  --amber-border: rgba(251, 191, 36, 0.35);
+  --amber-text: #fcd34d;
+
+  --neutral-line: #3a4657;
+  --chip-hover: #334052;
+  --focus-ring: rgba(110, 160, 255, 0.3);
+
+  --topbar-bg: rgba(15, 20, 27, 0.86);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --toast-bg: #263041;
+  --toast-text: #f2f5fa;
+  --toast-success: #14532d;
+  --toast-error: #7f1d1d;
+
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 70px rgba(0, 0, 0, 0.6);
 }
 
 * {
@@ -37,7 +142,7 @@ body {
 }
 
 a {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: none;
 }
 
@@ -63,7 +168,7 @@ h4 {
   gap: 20px;
   flex-wrap: wrap;
   padding: 12px 24px;
-  background: rgba(255, 255, 255, 0.92);
+  background: var(--topbar-bg);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
 }
@@ -103,7 +208,7 @@ h4 {
   padding: 9px 14px;
   border: 1px solid var(--border);
   border-radius: 999px;
-  background: #f8fafc;
+  background: var(--panel-2);
   font: inherit;
   color: var(--text);
   outline: none;
@@ -111,9 +216,9 @@ h4 {
 }
 
 .global-search input:focus {
-  background: #fff;
+  background: var(--panel);
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .tabs {
@@ -131,7 +236,7 @@ h4 {
 }
 
 .tabs a:hover {
-  background: #f4f6fb;
+  background: var(--hover);
   text-decoration: none;
   color: var(--text);
 }
@@ -184,8 +289,8 @@ h4 {
   padding: 24px;
   border-radius: var(--radius);
   background: var(--red-soft);
-  border: 1px solid #fecaca;
-  color: #991b1b;
+  border: 1px solid var(--red-border);
+  color: var(--red-text);
 }
 
 .muted {
@@ -211,7 +316,7 @@ h4 {
   padding: 8px 14px;
   border-radius: 9px;
   border: 1px solid var(--border);
-  background: #fff;
+  background: var(--panel);
   color: var(--text);
   font: inherit;
   font-weight: 600;
@@ -221,7 +326,7 @@ h4 {
 }
 
 .btn:hover {
-  background: #f8fafc;
+  background: var(--panel-2);
   text-decoration: none;
 }
 
@@ -241,7 +346,7 @@ h4 {
 }
 
 .btn.primary:hover {
-  background: var(--primary-strong);
+  background: var(--primary-hover);
 }
 
 .btn.ghost {
@@ -251,18 +356,18 @@ h4 {
 }
 
 .btn.ghost:hover {
-  background: #f1f5f9;
+  background: var(--panel-3);
   color: var(--text);
 }
 
 .btn.danger {
-  background: var(--red);
-  border-color: var(--red);
+  background: var(--red-solid);
+  border-color: var(--red-solid);
   color: #fff;
 }
 
 .btn.danger:hover {
-  background: #b91c1c;
+  background: var(--red-strong);
 }
 
 .btn.sm {
@@ -361,7 +466,7 @@ th {
 
 td {
   padding: 12px;
-  border-bottom: 1px solid #eef1f6;
+  border-bottom: 1px solid var(--border-soft);
   vertical-align: top;
 }
 
@@ -370,7 +475,7 @@ tbody tr:last-child td {
 }
 
 tbody tr:hover {
-  background: #fafbff;
+  background: var(--row-hover);
 }
 
 .num {
@@ -399,7 +504,7 @@ tbody tr:hover {
 }
 
 .item-title a:hover {
-  color: var(--primary);
+  color: var(--link);
 }
 
 tbody tr.item-row {
@@ -408,7 +513,7 @@ tbody tr.item-row {
 
 tbody tr.expand-row > td {
   padding: 0 12px 14px;
-  background: #fbfcff;
+  background: var(--row-hover);
 }
 
 /* ---------------------------------------------------------------- 徽标/进度 */
@@ -421,8 +526,8 @@ tbody tr.expand-row > td {
   font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--panel-3);
+  color: var(--badge-text);
 }
 
 .badge.blue {
@@ -446,8 +551,8 @@ tbody tr.expand-row > td {
 }
 
 .badge.gray {
-  background: #f1f5f9;
-  color: #64748b;
+  background: var(--panel-3);
+  color: var(--badge-gray-text);
 }
 
 .badge.outline {
@@ -466,7 +571,7 @@ tbody tr.expand-row > td {
   width: 74px;
   height: 6px;
   border-radius: 999px;
-  background: #eef1f6;
+  background: var(--border-soft);
   overflow: hidden;
 }
 
@@ -502,7 +607,7 @@ tbody tr.expand-row > td {
   display: inline-flex;
   gap: 4px;
   padding: 3px;
-  background: #f1f5f9;
+  background: var(--panel-3);
   border-radius: 10px;
 }
 
@@ -515,14 +620,14 @@ tbody tr.expand-row > td {
 }
 
 .pill:hover {
-  background: #fff;
+  background: var(--panel);
   text-decoration: none;
 }
 
 .pill.active {
-  background: #fff;
+  background: var(--panel);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  box-shadow: var(--shadow-sm);
 }
 
 .filter-grid {
@@ -570,7 +675,7 @@ textarea {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 10px;
-  background: #fff;
+  background: var(--input-bg);
   outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
   width: 100%;
@@ -580,7 +685,7 @@ input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.13);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 textarea {
@@ -608,15 +713,13 @@ textarea {
 }
 
 .check input[type="checkbox"] {
-  width: auto;
   margin: 0;
-  accent-color: var(--primary);
 }
 
 /* ---------------------------------------------------------------- 凭据面板 */
 .req-panel {
   border: 1px solid var(--border);
-  background: #f8fafc;
+  background: var(--panel-2);
   border-radius: 12px;
   padding: 12px 14px;
 }
@@ -639,14 +742,14 @@ textarea {
   align-items: start;
   padding: 11px 12px;
   margin-top: 8px;
-  background: #fff;
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-left: 3px solid #cbd5e1;
+  border-left: 3px solid var(--neutral-line);
   border-radius: 10px;
 }
 
 .req-row.is-satisfied {
-  border-left-color: #16a34a;
+  border-left-color: var(--green-line);
 }
 
 .req-row.dragover {
@@ -668,12 +771,12 @@ textarea {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #cbd5e1;
+  background: var(--neutral-line);
   flex: none;
 }
 
 .dot.ok {
-  background: #16a34a;
+  background: var(--green-line);
 }
 
 .req-files {
@@ -695,7 +798,7 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  background: #f1f5f9;
+  background: var(--panel-3);
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 2px 4px 2px 9px;
@@ -716,7 +819,7 @@ textarea {
 }
 
 .chip-name:hover {
-  color: var(--primary);
+  color: var(--link);
   text-decoration: underline;
 }
 
@@ -731,7 +834,7 @@ textarea {
 }
 
 .chip-x:hover {
-  background: #e2e8f0;
+  background: var(--chip-hover);
   color: var(--red);
 }
 
@@ -767,21 +870,21 @@ textarea {
   padding: 12px 14px;
   border-radius: 10px;
   background: var(--amber-soft);
-  border: 1px solid #fde68a;
-  color: #92400e;
+  border: 1px solid var(--amber-border);
+  color: var(--amber-text);
   margin-bottom: 14px;
 }
 
 .alert.red {
   background: var(--red-soft);
-  border-color: #fecaca;
-  color: #991b1b;
+  border-color: var(--red-border);
+  color: var(--red-text);
 }
 
 .alert.green {
   background: var(--green-soft);
-  border-color: #bbf7d0;
-  color: #166534;
+  border-color: var(--green-border);
+  color: var(--green-text);
 }
 
 .alert strong {
@@ -804,7 +907,7 @@ textarea {
   position: fixed;
   inset: 0;
   z-index: 50;
-  background: rgba(15, 23, 42, 0.45);
+  background: var(--overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -815,9 +918,9 @@ textarea {
 .modal {
   width: min(660px, 100%);
   max-height: calc(100vh - 40px);
-  background: #fff;
+  background: var(--panel);
   border-radius: 16px;
-  box-shadow: 0 24px 70px rgba(15, 23, 42, 0.28);
+  box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   animation: pop-in 0.14s ease-out;
@@ -868,20 +971,20 @@ textarea {
   max-width: 420px;
   padding: 10px 14px;
   border-radius: 10px;
-  background: #111827;
-  color: #fff;
-  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.25);
+  background: var(--toast-bg);
+  color: var(--toast-text);
+  box-shadow: var(--shadow-lg);
   font-size: 13px;
   animation: slide-in 0.16s ease-out;
   cursor: pointer;
 }
 
 .toast.success {
-  background: #14532d;
+  background: var(--toast-success);
 }
 
 .toast.error {
-  background: #7f1d1d;
+  background: var(--toast-error);
 }
 
 @keyframes fade-in {
@@ -924,7 +1027,7 @@ textarea {
 .project-content {
   margin: 0;
   white-space: pre-wrap;
-  color: #374151;
+  color: var(--text-2);
   max-width: 900px;
 }
 
@@ -949,7 +1052,7 @@ textarea {
   align-items: center;
   gap: 8px;
   padding: 7px 0;
-  border-bottom: 1px dashed #edf0f5;
+  border-bottom: 1px dashed var(--divider);
   flex-wrap: wrap;
 }
 
@@ -958,8 +1061,7 @@ textarea {
 }
 
 .req-pick input[type="checkbox"] {
-  width: auto;
-  accent-color: var(--primary);
+  margin: 0;
 }
 
 .req-pick .pick-name {
@@ -982,7 +1084,7 @@ textarea {
   gap: 8px;
   flex-wrap: wrap;
   padding: 6px 0;
-  border-bottom: 1px dashed #edf0f5;
+  border-bottom: 1px dashed var(--divider);
 }
 
 .template-row:last-child {
@@ -1009,7 +1111,7 @@ textarea {
 .about-list {
   margin: 0;
   padding-left: 18px;
-  color: #374151;
+  color: var(--text-2);
 }
 
 .about-list li {
@@ -1058,7 +1160,7 @@ textarea {
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: var(--red);
+  background: var(--red-solid);
   color: #fff;
   font-size: 10.5px;
   font-weight: 700;
@@ -1117,7 +1219,7 @@ textarea {
   flex-wrap: wrap;
   padding: 7px 10px;
   border-radius: 8px;
-  background: #fafbff;
+  background: var(--row-hover);
 }
 
 .missing-item {
@@ -1141,7 +1243,7 @@ textarea {
 .preview-wrap {
   display: flex;
   justify-content: center;
-  background: #f8fafc;
+  background: var(--panel-2);
   border-radius: 10px;
   padding: 10px;
   max-height: 66vh;
@@ -1239,7 +1341,7 @@ textarea {
 
 .date-pick:hover {
   background: var(--primary-soft);
-  color: var(--primary);
+  color: var(--link);
 }
 
 .date-native {
@@ -1267,4 +1369,108 @@ textarea {
   text-align: center;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+}
+
+/* ---------------------------------------------------------------- 主题切换 */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.theme-toggle::before {
+  content: "🌙";
+}
+
+html[data-theme="dark"] .theme-toggle::before {
+  content: "☀️";
+}
+
+.theme-toggle:hover {
+  background: var(--panel-3);
+  color: var(--text);
+}
+
+.theme-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* 设置页「外观」里的按钮复用 .pill 的外观 */
+button.pill {
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* WebKitGTK 的原生控件不跟随 color-scheme（深色下下拉框、复选框还是浅色），
+   这里自己绘制，保证深浅色一致。 */
+select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 30px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236b7280' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  cursor: pointer;
+}
+
+html[data-theme="dark"] select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2396a1b3' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+/* 数字输入的上下箭头是 GTK 原生绘制的浅色控件，直接换成普通输入框样式。 */
+input[type="number"] {
+  -webkit-appearance: textfield;
+  appearance: textfield;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--input-bg) center / 11px no-repeat;
+  cursor: pointer;
+  flex: none;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+input[type="checkbox"]:hover {
+  border-color: var(--primary);
+}
+
+input[type="checkbox"]:checked {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12'%3E%3Cpath d='M2.5 6.2l2.3 2.3 4.7-4.9' fill='none' stroke='%23ffffff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
