@@ -10,6 +10,7 @@
 //! - ISO 时间戳记为 `<ts>`，当前月份记为 `<month:current>`；
 //! - 相对“今天”的日期记为 `<date:+N>` / `<date:-N>`（重放时代入重放当天的日期）；
 //! - 临时目录记为 `<tmp>`，备份文件名记为 `<backup:标签>`；
+//! - 路径分隔符统一成 `/`：基准是在 Linux 上录制的，Windows 上同一个路径显示为 `\`；
 //! - 与 SQLite 版本有关的文件大小（`dbSizeBytes`、备份条目的 `sizeBytes`）记为 `<size>`。
 //!
 //! 有一处有意偏离基准：2.0.1 起“概览”的待报销金额、本月支出计入了餐饮补助，
@@ -131,7 +132,7 @@ impl Normalizer {
         if value == self.month {
             return "<month:current>".to_string();
         }
-        if !value.contains('-') && !value.contains(self.tmp.as_str()) && !value.contains('/') {
+        if !value.contains('-') && !value.contains(self.tmp.as_str()) && !value.contains('/') && !value.contains('\\') {
             return value.to_string();
         }
         // 先处理备份文件名：它里面的日期部分随后才会被替换成 <date:…>。
@@ -147,6 +148,8 @@ impl Normalizer {
         if out.contains(self.tmp.as_str()) {
             out = out.replace(&self.tmp, "<tmp>");
         }
+        // Windows 的路径分隔符是 `\`，基准里是 `/`；只影响路径显示，比较时统一。
+        out = out.replace('\\', "/");
         // 长字符串里第一次出现的 UUID 也要登记（按出现顺序），然后统一替换。
         let fresh: Vec<String> = uuid_regex()
             .find_iter(&out)
